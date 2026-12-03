@@ -6,6 +6,7 @@ source "$PROJECT_DIR/lib/common.sh"
 source "$PROJECT_DIR/modules/system_info.sh"
 source "$PROJECT_DIR/modules/suspicious_activity.sh"
 source "$PROJECT_DIR/modules/integrity.sh"
+source "$PROJECT_DIR/modules/hardening.sh"
 
 require_root
 
@@ -42,6 +43,7 @@ check_hidden_executables
 check_suspicious_processes
 check_system_cron
 check_integrity
+check_admin_accounts
 
 print_summary
 

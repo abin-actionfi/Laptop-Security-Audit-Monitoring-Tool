@@ -26,6 +26,10 @@ log_crit() {
 	send_alert "CRIT" "$1"
 }
 
+log_info() {
+	echo "[INFO]  $1"
+}
+
 section() {
     echo ""
     echo "===== $1 ====="
@@ -68,7 +72,7 @@ send_alert() {
 
 require_root() {
     if [ "$EUID" -ne 0 ]; then
-        echo "ERROR: Run this tool as root: sudo ./audit.sh" >&2
+        echo "ERROR: Run this tool as root" >&2
         exit 1
     fi
 }
