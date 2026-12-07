@@ -14,9 +14,16 @@ fi
 source "$CONFIG_FILE"
 
 APPLY=0
-if [ "$1" = "--apply" ]; then
-    APPLY=1
-fi
+ITADMIN_PASSWORD=""
+KEEP_SUDO=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--apply) APPLY=1 ;;
+		--itadmin-password) ITADMIN_PASSWORD="${2:-}"; shift ;;
+		--keep-sudo) KEEP_SUDO+="${2:-}"; shift ;;
+	esac
+	shift
+done
 
 if [ "$APPLY" -eq 1 ]; then
     log_info "mode: apply"
@@ -172,7 +179,44 @@ EOF
     log_info "passwords: minimum length and character requirements configured"
 }
 
+harden_admin() {
+    local -a members
+    local member
+
+    if [ "$APPLY" -ne 1 ]; then
+        log_info "accounts: WOULD keep sudo for $IT_ADMIN_ACCOUNT ${KEEP_SUDO[*]} and remove everyone else"
+        return 0
+    fi
+
+    if ! id "$IT_ADMIN_ACCOUNT" >/dev/null 2>&1; then
+        adduser --disabled-password --gecos "" "$IT_ADMIN_ACCOUNT"
+    fi
+    usermod -aG sudo "$IT_ADMIN_ACCOUNT"
+
+    if [ -n "$ITADMIN_PASSWORD" ]; then
+        echo "$IT_ADMIN_ACCOUNT:$ITADMIN_PASSWORD" | chpasswd
+    fi
+
+    if [ "$(passwd -S "$IT_ADMIN_ACCOUNT" | cut -d' ' -f2)" != "P" ]; then
+        log_info "accounts: $IT_ADMIN_ACCOUNT has no usable password, nobody removed from sudo"
+        log_info "accounts: run again with --itadmin-password 'password'"
+        return 1
+    fi
+
+    IFS=, read -ra members <<< "$(getent group sudo | cut -d: -f4)"
+    for member in "${members[@]}"; do
+        [ "$member" = "$IT_ADMIN_ACCOUNT" ] && continue
+        if [[ " ${KEEP_SUDO[*]} " == *" $member "* ]]; then
+            log_info "accounts: $member keeps sudo"
+            continue
+        fi
+        gpasswd -d "$member" sudo
+        log_info "accounts: removed $member from sudo"
+    done
+}
+
 harden_firewall
 harden_usb
 harden_screenlock
 harden_passwords
+harden_admin
