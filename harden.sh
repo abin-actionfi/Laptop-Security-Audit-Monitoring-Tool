@@ -182,6 +182,10 @@ EOF
 harden_admin() {
     local -a members
     local member
+    local approved_file="/etc/laptop-audit/approved-admins"
+    local recorded=""
+
+    [ -f "$approved_file" ] && recorded=$(tr '\n' ' ' < "$approved_file")
 
     if [ "$APPLY" -ne 1 ]; then
         log_info "accounts: WOULD keep sudo for $IT_ADMIN_ACCOUNT ${KEEP_SUDO[*]} and remove everyone else"
@@ -206,13 +210,24 @@ harden_admin() {
     IFS=, read -ra members <<< "$(getent group sudo | cut -d: -f4)"
     for member in "${members[@]}"; do
         [ "$member" = "$IT_ADMIN_ACCOUNT" ] && continue
+
         if [[ " ${KEEP_SUDO[*]} " == *" $member "* ]]; then
             log_info "accounts: $member keeps sudo"
             continue
         fi
+
+        if [[ " $recorded " == *" $member "* ]]; then
+            log_crit "accounts: $member was a recorded admin and was not passed with --keep-sudo"
+        fi
+
         gpasswd -d "$member" sudo
         log_info "accounts: removed $member from sudo"
     done
+
+    mkdir -p "$(dirname "$approved_file")"
+    printf '%s\n' "$IT_ADMIN_ACCOUNT" "${KEEP_SUDO[@]}" > "$approved_file"
+    chmod 644 "$approved_file"
+    log_info "accounts: recorded approved admins in $approved_file"
 }
 
 harden_firewall

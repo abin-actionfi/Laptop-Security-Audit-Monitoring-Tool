@@ -12,11 +12,14 @@ check_admin_accounts() {
 
     local before="$CRIT_COUNT"
     local group user
+    local approved="${APPROVED_ADMINS[*]}"
+    local approved_file="/etc/laptop-audit/approved-admins"
+    [ -f "$approved_file" ] && approved+=" $(tr '\n' ' ' < "$approved_file")"
 
     for group in sudo admin; do
         while read -r user; do
             [ -z "$user" ] && continue
-            if [[ " ${APPROVED_ADMINS[*]} " != *" $user "* ]]; then
+            if [[ " $approved " != *" $user "* ]]; then
                 log_crit "Unapproved admin (group $group): $user"
             fi
         done <<< "$(getent group "$group" | cut -d: -f4 | tr ',' '\n')"
