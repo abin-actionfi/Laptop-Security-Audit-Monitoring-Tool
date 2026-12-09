@@ -39,16 +39,11 @@ if ! command -v rclone >/dev/null 2>&1; then
 	exit 1
 fi
 
-if rclone listremotes | grep -qx "$REMOTE:"; then
-	log_info "cloud: remote $REMOTE already exists, leaving it alone"
+if rclone listremotes | grep -qx "$COMBINE:"; then
+	log_info "cloud: remote $COMBINE already exists, leaving it alone"
 else
-	log_info "cloud: creating remote $REMOTE, a browser will open for sign-in"
-
-	if ! rclone config create "$REMOTE" drive \
-		client_id="$CLIENT_ID" \
-		client_secret="$CLIENT_SECRET" \
-		scope=drive; then
-		log_info "cloud: failed to create the remote"
+	if ! rclone config create "$COMBINE" combine upstreams="${UPSTREAMS[*]}"; then
+		log_info "cloud: failed to create the combined remote"
 		exit 1
 	fi
 fi
