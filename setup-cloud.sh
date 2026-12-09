@@ -14,6 +14,8 @@ CLIENT_SECRET=""
 REMOTE="gdrive"
 UPSTREAMS=()
 COMBINE="work"
+MOUNT_POINT="$HOME/Drive"
+SERVICE_NAME="rclone-mount"
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -22,6 +24,7 @@ while [ $# -gt 0 ]; do
 		--remote) REMOTE="${2:-}"; shift ;;
 		--upstream) UPSTREAMS+=("${2:-}"); shift ;;
 		--combine) COMBINE="${2:-}"; shift ;;
+		--mount-point) MOUNT_POINT="${2:-}"; shift ;;
 	esac
 	shift
 done
@@ -89,5 +92,41 @@ if rclone lsd "$COMBINE": >/dev/null 2>&1; then
 	rclone lsd "$COMBINE":
 else
 	log_info "cloud: $COMBINE is not working"
+	exit 1
+fi
+
+MOUNT_REMOTE="$REMOTE"
+[ "${#UPSTREAMS[@]}" -gt 0 ] && MOUNT_REMOTE="$COMBINE"
+
+mkdir -p "$MOUNT_POINT"
+mkdir -p "$HOME/.config/systemd/user"
+
+cat > "$HOME/.config/systemd/user/$SERVICE_NAME.service" <<EOF
+[Unit]
+Description=rclone mount of $MOUNT_REMOTE
+AssertPathIsDirectory=$MOUNT_POINT
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/rclone mount $MOUNT_REMOTE: $MOUNT_POINT --vfs-cache-mode full
+ExecStop=/bin/fusermount -u $MOUNT_POINT
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+EOF
+
+systemctl --user daemon-reload
+systemctl --user enable "$SERVICE_NAME.service" >/dev/null 2>&1
+systemctl --user restart "$SERVICE_NAME.service"
+
+sleep 3
+
+if mountpoint -q "$MOUNT_POINT"; then
+	log_info "cloud: $MOUNT_REMOTE is mounted at $MOUNT_POINT and will start at login"
+	ls "$MOUNT_POINT"
+else
+	log_info "cloud: the mount did not come up, check: systemctl --user status $SERVICE_NAME"
 	exit 1
 fi
