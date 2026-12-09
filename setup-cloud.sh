@@ -39,11 +39,18 @@ if ! command -v rclone >/dev/null 2>&1; then
 	exit 1
 fi
 
-if rclone listremotes | grep -qx "$COMBINE:"; then
-	log_info "cloud: remote $COMBINE already exists, leaving it alone"
+# --- 1. the Google Drive remote ---
+
+if rclone listremotes | grep -qx "$REMOTE:"; then
+	log_info "cloud: remote $REMOTE already exists, leaving it alone"
 else
-	if ! rclone config create "$COMBINE" combine upstreams="${UPSTREAMS[*]}"; then
-		log_info "cloud: failed to create the combined remote"
+	log_info "cloud: creating remote $REMOTE, a browser will open for sign-in"
+
+	if ! rclone config create "$REMOTE" drive \
+		client_id="$CLIENT_ID" \
+		client_secret="$CLIENT_SECRET" \
+		scope=drive; then
+		log_info "cloud: failed to create the remote"
 		exit 1
 	fi
 fi
@@ -52,43 +59,44 @@ if rclone about "$REMOTE": >/dev/null 2>&1; then
 	log_info "cloud: $REMOTE is connected"
 	rclone about "$REMOTE":
 else
-	log_info "cloud: $REMOTE is not working. check the sign-in"
+	log_info "cloud: $REMOTE is not working, check the sign-in"
 	exit 1
 fi
+
+# --- 2. the combined view ---
 
 if [ "${#UPSTREAMS[@]}" -eq 0 ]; then
-	log_info "cloud: no --upstream given, skipping the combined view"
-	exit 0
-fi
-
-for up in "${UPSTREAMS[@]}"; do
-	case "$up" in
-		*=*) ;;
-		*) echo "ERROR: --upstream must be NAME=remote:path, got: $up" >&2; exit 1 ;;
-	esac
-	case "${up%%=*}" in
-		*" "*) echo "ERROR: an upstream name cannot contain a space: $up" >&2; exit 1 ;;
-	esac
-done
-
-if rclone listremotes | grep -qx "$COMBINE:"; then
-	log_info "cloud: remote $COMBINE already exists"
-	log_info "cloud: delete it first with: rclone config delete $COMBINE"
-	exit 1
-fi
-
-if ! rclone config create "$COMBINE" combine upstreams="${UPSTREAMS[*]}"; then
-	log_info "cloud: failed to create the combined remote"
-	exit 1
-fi
-
-if rclone lsd "$COMBINE": >/dev/null 2>&1; then
-	log_info "cloud: $COMBINE is ready"
-	rclone lsd "$COMBINE":
+	log_info "cloud: no --upstream given, mounting $REMOTE directly"
 else
-	log_info "cloud: $COMBINE is not working"
-	exit 1
+	for up in "${UPSTREAMS[@]}"; do
+		case "$up" in
+			*=*) ;;
+			*) echo "ERROR: --upstream must be NAME=remote:path, got: $up" >&2; exit 1 ;;
+		esac
+		case "${up%%=*}" in
+			*" "*) echo "ERROR: an upstream name cannot contain a space: $up" >&2; exit 1 ;;
+		esac
+	done
+
+	if rclone listremotes | grep -qx "$COMBINE:"; then
+		log_info "cloud: remote $COMBINE already exists, leaving it alone"
+	else
+		if ! rclone config create "$COMBINE" combine upstreams="${UPSTREAMS[*]}"; then
+			log_info "cloud: failed to create the combined remote"
+			exit 1
+		fi
+	fi
+
+	if rclone lsd "$COMBINE": >/dev/null 2>&1; then
+		log_info "cloud: $COMBINE is ready"
+		rclone lsd "$COMBINE":
+	else
+		log_info "cloud: $COMBINE is not working"
+		exit 1
+	fi
 fi
+
+# --- 3. the mount service ---
 
 MOUNT_REMOTE="$REMOTE"
 [ "${#UPSTREAMS[@]}" -gt 0 ] && MOUNT_REMOTE="$COMBINE"
