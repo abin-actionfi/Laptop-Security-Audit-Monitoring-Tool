@@ -20,7 +20,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--apply) APPLY=1 ;;
 		--itadmin-password) ITADMIN_PASSWORD="${2:-}"; shift ;;
-		--keep-sudo) KEEP_SUDO+="${2:-}"; shift ;;
+		--keep-sudo) KEEP_SUDO+=("${2:-}"); shift ;;
 	esac
 	shift
 done
@@ -179,6 +179,32 @@ EOF
     log_info "passwords: minimum length and character requirements configured"
 }
 
+harden_cloud_tools() {
+    local pkg
+    local missing=()
+
+    for pkg in "${CLOUD_PACKAGES[@]}"; do
+        dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
+    done
+
+    if [ "${#missing[@]}" -eq 0 ]; then
+        log_info "cloud: ${CLOUD_PACKAGES[*]} already installed"
+        return 0
+    fi
+
+    if [ "$APPLY" -ne 1 ]; then
+        log_info "cloud: WOULD install ${missing[*]}"
+        return 0
+    fi
+
+    if apt-get install -y "${missing[@]}"; then
+        log_info "cloud: installed ${missing[*]}"
+    else
+        log_info "cloud: failed to install ${missing[*]}"
+        return 1
+    fi
+}
+
 harden_admin() {
     local -a members
     local member
@@ -234,4 +260,5 @@ harden_firewall
 harden_usb
 harden_screenlock
 harden_passwords
+harden_cloud_tools
 harden_admin
