@@ -11,6 +11,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
     echo "ERROR: config file not found: $CONFIG_FILE" >&2
     exit 1
 fi
+# shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
 APPLY=0
@@ -21,6 +22,7 @@ while [ $# -gt 0 ]; do
 		--apply) APPLY=1 ;;
 		--itadmin-password) ITADMIN_PASSWORD="${2:-}"; shift ;;
 		--keep-sudo) KEEP_SUDO+=("${2:-}"); shift ;;
+		*) echo "ERROR: unknown option: $1" >&2; exit 1 ;;
 	esac
 	shift
 done

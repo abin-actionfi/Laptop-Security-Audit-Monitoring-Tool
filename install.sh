@@ -10,7 +10,7 @@ require_root
 RUN_TIME="${1:-15:00}"
 
 mkdir -p "$INSTALL_DIR"
-rm -rf "$INSTALL_DIR/lib" "$INSTALL_DIR/modules" "$INSTALL_DIR/config"
+rm -rf "${INSTALL_DIR:?}/lib" "${INSTALL_DIR:?}/modules" "${INSTALL_DIR:?}/config"
 cp -r "$PROJECT_DIR/lib" "$PROJECT_DIR/modules" "$PROJECT_DIR/config" "$INSTALL_DIR/" 
 cp "$PROJECT_DIR/audit.sh" "$INSTALL_DIR/"
 mkdir -p "$INSTALL_DIR/baseline" "$INSTALL_DIR/logs" "$INSTALL_DIR/reports"

@@ -60,6 +60,7 @@
 
         matched=0
         for pattern in "${SUSPICIOUS_PROCESS_PATHS[@]}"; do
+            # shellcheck disable=SC2053  # unquoted on purpose: $pattern is a glob
             if [[ "$exe" == $pattern ]]; then
                 matched=1
                 break

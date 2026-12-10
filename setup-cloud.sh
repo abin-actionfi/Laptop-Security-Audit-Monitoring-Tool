@@ -29,6 +29,7 @@ while [ $# -gt 0 ]; do
 		--mount-point) MOUNT_POINT="${2:-}"; shift ;;
 		--redirect-folders) REDIRECT=1 ;;
 		--xdg-base) XDG_BASE="${2:-}"; shift ;;
+		*) echo "ERROR: unknown option: $1" >&2; exit 1 ;;
 	esac
 	shift
 done

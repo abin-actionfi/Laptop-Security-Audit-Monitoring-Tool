@@ -15,6 +15,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
     echo "ERROR: config file not found: $CONFIG_FILE" >&2
     exit 1
 fi
+# shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
 if [ "$1" = "--rebaseline" ]; then

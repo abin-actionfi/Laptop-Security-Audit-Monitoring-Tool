@@ -18,7 +18,7 @@ get_ssh_setting() {
     local key="$1"
     local file="$2"
 
-    grep -hiE "^[[:space:]]*$key[[:space:]]+" "$file" /etc/ssh/sshd_config.d/*.conf 2>/dev/null \
+    grep -hiE "^[[:space:]]*${key}[[:space:]]+" "$file" /etc/ssh/sshd_config.d/*.conf 2>/dev/null \
     | tail -n 1 | awk '{print tolower($2)}'
 }
 
