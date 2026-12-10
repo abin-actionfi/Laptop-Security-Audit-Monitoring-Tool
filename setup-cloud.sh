@@ -16,6 +16,8 @@ UPSTREAMS=()
 COMBINE="work"
 MOUNT_POINT="$HOME/Drive"
 SERVICE_NAME="rclone-mount"
+REDIRECT=0
+XDG_BASE=""
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -25,6 +27,8 @@ while [ $# -gt 0 ]; do
 		--upstream) UPSTREAMS+=("${2:-}"); shift ;;
 		--combine) COMBINE="${2:-}"; shift ;;
 		--mount-point) MOUNT_POINT="${2:-}"; shift ;;
+		--redirect-folders) REDIRECT=1 ;;
+		--xdg-base) XDG_BASE="${2:-}"; shift ;;
 	esac
 	shift
 done
@@ -133,3 +137,45 @@ else
 	log_info "cloud: the mount did not come up, check: systemctl --user status $SERVICE_NAME"
 	exit 1
 fi
+
+# --- 4. point the user folders at the mount ---
+
+if [ "$REDIRECT" -ne 1 ]; then
+	log_info "cloud: --redirect-folders not given, user folders unchanged"
+	exit 0
+fi
+
+[ -z "$XDG_BASE" ] && XDG_BASE="$MOUNT_POINT"
+
+XDG_DIRS=(
+	"DOCUMENTS:Documents"
+	"DOWNLOAD:Downloads"
+	"PICTURES:Pictures"
+)
+
+DIRS_FILE="$HOME/.config/user-dirs.dirs"
+touch "$DIRS_FILE"
+cp -p "$DIRS_FILE" "$DIRS_FILE.bak"
+
+for pair in "${XDG_DIRS[@]}"; do
+	name="${pair%%:*}"
+	folder="${pair##*:}"
+
+	if ! mkdir -p "$XDG_BASE/$folder"; then
+		log_info "cloud: cannot create $XDG_BASE/$folder, folders unchanged"
+		cp -p "$DIRS_FILE.bak" "$DIRS_FILE"
+		exit 1
+	fi
+
+	if grep -q "^XDG_${name}_DIR=" "$DIRS_FILE"; then
+		sed -i "s|^XDG_${name}_DIR=.*|XDG_${name}_DIR=\"$XDG_BASE/$folder\"|" "$DIRS_FILE"
+	else
+		echo "XDG_${name}_DIR=\"$XDG_BASE/$folder\"" >> "$DIRS_FILE"
+	fi
+
+	log_info "cloud: $name now points at $XDG_BASE/$folder"
+done
+
+printf 'enabled=False\n' > "$HOME/.config/user-dirs.conf"
+
+log_info "cloud: user folders redirected, log out and back in for the Files sidebar to update"
