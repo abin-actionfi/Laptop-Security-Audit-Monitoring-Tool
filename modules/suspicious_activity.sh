@@ -4,7 +4,7 @@
     section "WORLD-WRITABLE FILES"
 
     local results
-    results=$(find "${WORLD_WRITABLE_DIRS[@]}" -type f -perm -0002 -print 2>/dev/null)
+    results=$(find "${WORLD_WRITABLE_DIRS[@]}" -xdev -type f -perm -0002 -print 2>/dev/null)
 
     if [ -z "$results" ]; then
         local dirs="${WORLD_WRITABLE_DIRS[*]}"
@@ -32,7 +32,7 @@
         prune_args+=(-path "*/$name")
     done
 
-    results=$(find "${HIDDEN_EXEC_DIRS[@]}" \
+    results=$(find "${HIDDEN_EXEC_DIRS[@]}" -xdev \
         \( "${prune_args[@]}" \) -prune \
         -o -type f -name ".*" -perm /111 -print 2>/dev/null)
 

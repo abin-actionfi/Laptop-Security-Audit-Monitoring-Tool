@@ -24,7 +24,7 @@ check_integrity() {
         log_crit "File changed since baseline: ${line%%:*}"
     done <<< "$changed"
 
-    recommend "Verify the change was intended. If it was, delete baseline/integrity.sha256 to re-create it."
+    recommend "Verify the change was intended. If it was, re-run: ./audit.sh --rebaseline"
 }
 
 rebaseline_integrity() {

@@ -31,6 +31,44 @@ else
     log_info "mode: dry run"
 fi
 
+validate_itadmin_password() {
+    [ -z "$ITADMIN_PASSWORD" ] && return 0
+
+    local -a problems=()
+    local problem
+
+    if [ "${#ITADMIN_PASSWORD}" -lt "$PASSWORD_MIN_LENGTH" ]; then
+        problems+=("shorter than $PASSWORD_MIN_LENGTH characters")
+    fi
+
+    if [ "$PASSWORD_REQUIRE_UPPERCASE" -eq 1 ] && [[ "$ITADMIN_PASSWORD" != *[[:upper:]]* ]]; then
+        problems+=("no uppercase letter")
+    fi
+
+    if [ "$PASSWORD_REQUIRE_LOWERCASE" -eq 1 ] && [[ "$ITADMIN_PASSWORD" != *[[:lower:]]* ]]; then
+        problems+=("no lowercase letter")
+    fi
+
+    if [ "$PASSWORD_REQUIRE_NUMBER" -eq 1 ] && [[ "$ITADMIN_PASSWORD" != *[[:digit:]]* ]]; then
+        problems+=("no number")
+    fi
+
+    if [ "$PASSWORD_REQUIRE_SPECIAL" -eq 1 ] && [[ "$ITADMIN_PASSWORD" != *[^[:alnum:]]* ]]; then
+        problems+=("no special character")
+    fi
+
+    if [ "${#problems[@]}" -gt 0 ]; then
+        log_info "accounts: --itadmin-password does not meet the policy in $CONFIG_FILE"
+        for problem in "${problems[@]}"; do
+            log_info "accounts:   - $problem"
+        done
+        log_info "accounts: nothing was changed"
+        exit 1
+    fi
+
+    log_info "accounts: --itadmin-password meets the policy"
+}
+
 harden_firewall() {
     if ! command -v ufw >/dev/null 2>&1; then
         log_info "firewall: ufw is not installed"
@@ -214,7 +252,7 @@ harden_admin() {
     [ -f "$approved_file" ] && recorded=$(tr '\n' ' ' < "$approved_file")
 
     if [ "$APPLY" -ne 1 ]; then
-        log_info "accounts: WOULD keep sudo for $IT_ADMIN_ACCOUNT ${KEEP_SUDO[*]} and remove everyone else"
+        log_info "accounts: WOULD keep sudo for $IT_ADMIN_ACCOUNT ${KEEP_SUDO[*]}and remove everyone else"
         return 0
     fi
 
@@ -256,6 +294,7 @@ harden_admin() {
     log_info "accounts: recorded approved admins in $approved_file"
 }
 
+validate_itadmin_password
 harden_firewall
 harden_usb
 harden_screenlock
