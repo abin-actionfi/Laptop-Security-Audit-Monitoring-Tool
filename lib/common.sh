@@ -80,8 +80,9 @@ require_root() {
 write_metrics() {
     local file="$1"
     local report_name="$2"
-    local os_name
+    local os_name host
     os_name="$(. /etc/os-release && echo "$PRETTY_NAME")"
+    host="$(hostname)"
 
     [ -d "$(dirname "$file")" ] || return 0
 
@@ -94,8 +95,8 @@ write_metrics() {
         for msg in "${CRITICALS[@]}"; do
             msg="${msg//\\/\\\\}"
             msg="${msg//\"/\\\"}"
-            echo "laptop_audit_finding{level=\"CRIT\",message=\"$msg\"} 1"
-        done
+    echo "laptop_audit_finding{level=\"CRIT\",host=\"$host\",message=\"$msg\"} 1"
+    done
     } > "$file.tmp"
 
     chmod 644 "$file.tmp"
