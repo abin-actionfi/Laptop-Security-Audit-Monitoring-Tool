@@ -111,7 +111,9 @@ check_resources() {
 check_ports() {
     section "OPEN PORTS"
 
-    local public_ports
+    local before="$WARN_COUNT"
+    local public_ports line addr port allowed matched
+
     public_ports=$(ss -tulnp | awk 'NR>1 && ($5 ~ /^0\.0\.0\.0:/ || $5 ~ /^\[::\]:/ || $5 ~ /^\*:/) {print $5, $7}')
 
     if [ -z "$public_ports" ]; then
@@ -120,10 +122,40 @@ check_ports() {
     fi
 
     while read -r line; do
-        log_warn "Port open on all interfaces: $line"
+        [ -z "$line" ] && continue
+
+        addr="${line%% *}"
+        port="${addr##*:}"
+        matched=0
+
+        for allowed in "${ALLOWED_PUBLIC_PORTS[@]}"; do
+            if [ "$port" = "$allowed" ]; then
+                matched=1
+                break
+            fi
+        done
+
+        if [ "$matched" -eq 0 ]; then
+            for allowed in "${ALLOWED_PUBLIC_PROCESSES[@]}"; do
+                if [[ "$line" == *"\"$allowed\""* ]]; then
+                    matched=1
+                    break
+                fi
+            done
+        fi
+
+        if [ "$matched" -eq 1 ]; then
+            log_info "Port open on all interfaces, allowed by config: $line"
+        else
+            log_warn "Port open on all interfaces: $line"
+        fi
     done <<< "$public_ports"
 
-    recommend "Review open ports and disable unneeded services (e.g. avahi-daemon)"
+    if [ "$WARN_COUNT" -eq "$before" ]; then
+        log_ok "No unexpected ports are listening on all network interfaces"
+    else
+        recommend "Review open ports and disable unneeded services (e.g. avahi-daemon)"
+    fi
 }
 
 check_services() {

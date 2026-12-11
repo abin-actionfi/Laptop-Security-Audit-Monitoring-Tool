@@ -15,6 +15,16 @@ if [ ! -f "$CONFIG_FILE" ]; then
     echo "ERROR: config file not found: $CONFIG_FILE" >&2
     exit 1
 fi
+
+HARDEN_CONFIG="$PROJECT_DIR/config/harden.conf"
+if [ ! -f "$HARDEN_CONFIG" ]; then
+    echo "ERROR: config file not found: $HARDEN_CONFIG" >&2
+    exit 1
+fi
+
+# shellcheck source=/dev/null
+source "$HARDEN_CONFIG"
+
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
@@ -45,6 +55,12 @@ check_suspicious_processes
 check_system_cron
 check_integrity
 check_admin_accounts
+check_firewall_policy
+check_usb_policy
+check_screen_lock
+check_password_policy
+check_disk_encryption
+check_pending_reboot
 
 print_summary
 
