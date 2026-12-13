@@ -5,8 +5,8 @@
     "name": "adsn2f2",
     "namespace": "default",
     "uid": "79d97230-82f9-4e9a-8635-1f0306dbe940",
-    "resourceVersion": "1795670066218006",
-    "generation": 27,
+    "resourceVersion": "1797061795492006",
+    "generation": 28,
     "creationTimestamp": "2026-11-25T06:45:09Z",
     "labels": {
       "grafana.app/deprecatedInternalID": "4285470043451392"
@@ -15,7 +15,7 @@
       "grafana.app/createdBy": "user:ag566hacbszy8f",
       "grafana.app/saved-from-ui": "Grafana v13.3.2 (bd75498687)",
       "grafana.app/updatedBy": "user:ag566hacbszy8f",
-      "grafana.app/updatedTimestamp": "2026-11-26T05:14:26Z"
+      "grafana.app/updatedTimestamp": "2026-12-12T07:49:55Z"
     }
   },
   "spec": {
@@ -64,7 +64,7 @@
             "version": "13.3.2",
             "spec": {
               "options": {
-                "alertInstanceLabelFilter": "",
+                "alertInstanceLabelFilter": "{instance=\"$instance\"}",
                 "alertName": "",
                 "dashboardAlerts": false,
                 "folder": {
