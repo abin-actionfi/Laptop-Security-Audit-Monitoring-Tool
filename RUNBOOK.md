@@ -1,0 +1,601 @@
+# Runbook
+
+Operational procedures for the laptop fleet. Each section is a complete task. Follow the steps in order.
+
+For what the tool is and how it works, see `README.md`. For why it was built this way, see the design document.
+
+---
+
+## Contents
+
+**Provisioning**
+1. [Before you start](#1-before-you-start)
+2. [Install Ubuntu](#2-install-ubuntu)
+3. [Harden the laptop](#3-harden-the-laptop)
+4. [Install the audit](#4-install-the-audit)
+5. [Set up cloud storage](#5-set-up-cloud-storage)
+6. [Add the laptop to monitoring](#6-add-the-laptop-to-monitoring)
+7. [Hand over](#7-hand-over)
+
+**Routine tasks**
+8. [Investigate a critical finding](#8-investigate-a-critical-finding)
+9. [Accept a legitimate file change](#9-accept-a-legitimate-file-change)
+10. [Update the audit on a laptop](#10-update-the-audit-on-a-laptop)
+11. [Change a hardening setting across the fleet](#11-change-a-hardening-setting-across-the-fleet)
+12. [Allow a USB device](#12-allow-a-usb-device)
+13. [Change the audit schedule](#13-change-the-audit-schedule)
+14. [Move the monitoring server](#14-move-the-monitoring-server)
+15. [Offboard a laptop](#15-offboard-a-laptop)
+
+**When something breaks**
+16. [Troubleshooting](#16-troubleshooting)
+
+---
+
+# Provisioning
+
+## 1. Before you start
+
+Have these ready. You cannot finish provisioning without all of them.
+
+| Item | Where it comes from |
+|---|---|
+| Asset ID for this laptop | The sticker on the chassis |
+| Disk encryption passphrase | You choose it. Record it in the IT password manager before you type it. |
+| `itadmin` password | You choose it. Must be at least 12 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
+| Monitoring server address | Whatever Prometheus runs on |
+| Google OAuth client ID and secret | The company Google Cloud project |
+| Employee's name and account name | HR or the line manager |
+
+Check that `config/harden.conf` in the repository has the real monitoring server address, not the `192.0.2.10` placeholder:
+
+```bash
+grep FIREWALL_ALLOW_RULES config/harden.conf
+```
+
+If it still says `192.0.2.10`, fix it and push before provisioning anything. A laptop hardened with the placeholder will refuse the monitoring server's connections.
+
+---
+
+## 2. Install Ubuntu
+
+**Use the Ubuntu Desktop installer, not Server.**
+
+1. Boot the installer and choose a normal installation.
+2. **Tick "Encrypt the new Ubuntu installation for security".** This is the only chance. Disk encryption cannot be added afterwards without wiping the machine.
+3. Enter the disk encryption passphrase you recorded in step 1.
+4. When asked for the computer's name, enter the **asset ID** — for example `af-lt-007`. This becomes the laptop's name on the dashboard.
+5. Create the employee's account with their name. Do **not** tick any option that grants administrator rights.
+6. Finish the install and let it reboot.
+7. Log in as the employee and install updates:
+
+```bash
+sudo apt update && sudo apt upgrade -y
+```
+
+The employee account still has sudo at this point. `harden.sh` removes it in the next section.
+
+### Verify
+
+```bash
+hostnamectl | grep 'Static hostname'
+lsblk -o NAME,TYPE,MOUNTPOINT | grep crypt
+```
+
+The hostname must be the asset ID. The `lsblk` output must show a `crypt` line. If it doesn't, the disk is not encrypted — reinstall.
+
+---
+
+## 3. Harden the laptop
+
+### 3.1 Clone the repository
+
+```bash
+cd /root
+sudo git clone https://github.com/abin-actionfi/Laptop-Security-Audit-Monitoring-Tool.git
+cd Laptop-Security-Audit-Monitoring-Tool
+```
+
+Clone into `/root`, not the employee's home directory. It gets deleted in step 7.
+
+### 3.2 Dry run first
+
+```bash
+sudo ./harden.sh
+```
+
+This changes nothing. Read every line. Each one starts with `WOULD`. Confirm:
+
+- The firewall rule names your monitoring server, not `192.0.2.10`
+- The USB class list is what you expect
+- The accounts line names only `itadmin`
+
+If anything is wrong, fix `config/harden.conf` and run the dry run again.
+
+### 3.3 Apply
+
+```bash
+sudo ./harden.sh --apply --itadmin-password 'YourPasswordHere'
+```
+
+The password is checked against the policy before anything is applied. If it's rejected, nothing has changed — pick a stronger one and run again.
+
+**This removes sudo from every account except `itadmin`.** If this laptop genuinely needs a second administrator, add `--keep-sudo <username>` once per account, before running:
+
+```bash
+sudo ./harden.sh --apply --itadmin-password 'YourPasswordHere' --keep-sudo developer
+```
+
+### 3.4 Verify
+
+```bash
+sudo ufw status verbose
+sudo systemctl is-active usbguard
+getent group sudo
+```
+
+Expect: default incoming `deny` with one allow rule for port 9100; usbguard `active`; the sudo group containing only `itadmin` plus anyone you passed with `--keep-sudo`.
+
+---
+
+## 4. Install the audit
+
+```bash
+sudo ./install.sh
+```
+
+Default schedule is Mondays at 15:00. To use a different time:
+
+```bash
+sudo ./install.sh 16:30
+```
+
+### Verify
+
+```bash
+systemctl list-timers laptop-audit.timer
+sudo /opt/laptop-audit/audit.sh | grep -A4 'AUDIT SUMMARY'
+```
+
+The timer must show a next run. The audit must complete and print a summary.
+
+A freshly provisioned laptop should report **zero critical findings**. If it reports any, resolve them now — see section 8. The most common one on a first run is pending security updates.
+
+---
+
+## 5. Set up cloud storage
+
+This step runs as the **employee**, not root, because only they can sign in to their own Google account.
+
+### 5.1 Switch to the employee
+
+Log out of `itadmin` and log in as the employee, at the desktop. This will open a browser, so it has to be a graphical session.
+
+### 5.2 Run the script
+
+```bash
+cd /root/Laptop-Security-Audit-Monitoring-Tool
+./setup-cloud.sh \
+  --client-id 'YOUR_CLIENT_ID' \
+  --client-secret 'YOUR_CLIENT_SECRET' \
+  --redirect-folders
+```
+
+A browser window opens. The employee signs in with their work Google account and approves access.
+
+If the laptop needs shared drives mounted alongside the personal drive, add one `--upstream` per drive:
+
+```bash
+./setup-cloud.sh \
+  --client-id 'YOUR_CLIENT_ID' \
+  --client-secret 'YOUR_CLIENT_SECRET' \
+  --upstream Work=gdrive: \
+  --upstream Engineering=engineering: \
+  --redirect-folders
+```
+
+### 5.3 Verify
+
+```bash
+mountpoint -q ~/Drive && echo mounted
+xdg-user-dir DOCUMENTS
+systemctl --user is-enabled rclone-mount.service
+```
+
+Expect `mounted`, a Documents path inside `~/Drive`, and `enabled` so the mount returns after a reboot.
+
+Open the Files application and confirm Documents, Downloads and Pictures point into the Drive folder. Save a test file and confirm it appears in Google Drive in a browser.
+
+---
+
+## 6. Add the laptop to monitoring
+
+On the **monitoring server**, not the laptop.
+
+### 6.1 Install node_exporter on the laptop
+
+Back on the laptop, as `itadmin`:
+
+```bash
+sudo apt install -y prometheus-node-exporter
+ss -tulnp | grep 9100
+```
+
+It must be listening. Leave it on all interfaces — the firewall is what restricts access.
+
+### 6.2 Add the target
+
+On the monitoring server, edit `/etc/prometheus/prometheus.yml` and add the laptop's hostname to the node job's target list:
+
+```yaml
+      - targets: ['af-lt-006:9100', 'af-lt-007:9100']
+```
+
+Use the hostname, not the IP. The IP changes when the DHCP lease does; the name doesn't.
+
+### 6.3 Reload and verify
+
+```bash
+promtool check config /etc/prometheus/prometheus.yml
+sudo systemctl reload prometheus
+sleep 20
+curl -s localhost:9090/api/v1/query --data-urlencode 'query=up{job="node"}' \
+  | tr ',' '\n' | grep -E '"laptop"|"value"'
+```
+
+The new laptop must appear with `"value":[...,"1"]`. A `0` means Prometheus can reach the name but not the port — check the laptop's firewall rule. No entry at all means the name doesn't resolve.
+
+The laptop appears on the Fleet Overview dashboard within a minute.
+
+---
+
+## 7. Hand over
+
+### 7.1 Delete the clone
+
+```bash
+sudo rm -rf /root/Laptop-Security-Audit-Monitoring-Tool
+```
+
+This is deliberate. `harden.sh` must not stay on a laptop in the field. The audit lives in `/opt/laptop-audit` and does not need it.
+
+### 7.2 Final check
+
+```bash
+sudo /opt/laptop-audit/audit.sh | grep -A6 'AUDIT SUMMARY'
+```
+
+Record the laptop in the asset register: asset ID, employee, date provisioned, whether anyone besides `itadmin` holds sudo.
+
+### 7.3 Tell the employee
+
+- Their files save to Google Drive automatically. Documents, Downloads and Pictures are the Drive.
+- USB storage devices will not work. Contact IT if they need one.
+- The screen locks after five minutes.
+- They cannot install software that needs administrator rights. Contact IT.
+
+---
+
+# Routine tasks
+
+## 8. Investigate a critical finding
+
+### 8.1 Identify it
+
+From the Fleet Overview dashboard, read the finding text next to the laptop's name. Or on the laptop:
+
+```bash
+sudo grep '^\[CRIT\]' /opt/laptop-audit/reports/$(sudo ls -t /opt/laptop-audit/reports | head -1)
+```
+
+### 8.2 Act on it
+
+| Finding | Action |
+|---|---|
+| `security updates are pending` | `sudo apt update && sudo apt upgrade`, then reboot |
+| `File changed since baseline: /etc/passwd` | Section 9 |
+| `Root filesystem is not encrypted` | The laptop was built wrong. It must be rebuilt — encryption cannot be added. |
+| `Unapproved admin` | `sudo gpasswd -d <user> sudo`, then confirm who granted it |
+| `usbguard is not running` | `sudo systemctl enable --now usbguard` |
+| `Firewall default incoming policy is allow` | Re-run hardening, section 11 |
+| `Screen lock ... not locked` | Re-run hardening, section 11 |
+| `PAM does not use pwquality` | `sudo apt install libpam-pwquality`, then re-run the audit |
+
+### 8.3 Confirm it cleared
+
+```bash
+sudo /opt/laptop-audit/audit.sh | grep -A6 'AUDIT SUMMARY'
+```
+
+---
+
+## 9. Accept a legitimate file change
+
+Use this when the integrity check reports a change you have confirmed was intended — most often a package install that created a service account.
+
+### 9.1 Find out what changed it
+
+```bash
+sudo stat -c '%y %n' /etc/passwd /etc/shadow
+grep -B2 -A6 "Start-Date: $(date +%Y-%m-%d)" /var/log/apt/history.log | tail -40
+```
+
+Match the file's timestamp against the apt history. A package install inside that window is your explanation.
+
+### 9.2 Read every critical finding first
+
+```bash
+sudo grep '^\[CRIT\]' /opt/laptop-audit/reports/$(sudo ls -t /opt/laptop-audit/reports | head -1)
+```
+
+**Rebaselining accepts every changed file at once, not only the one you investigated.** Explain all of them before continuing.
+
+### 9.3 Rebaseline
+
+```bash
+sudo /opt/laptop-audit/audit.sh --rebaseline
+sudo /opt/laptop-audit/audit.sh | grep -A6 'AUDIT SUMMARY'
+```
+
+The rebaseline is recorded in `/opt/laptop-audit/logs/alerts.log` with the name of the user who ran it.
+
+If you cannot explain a change, do not rebaseline. Treat it as a possible compromise.
+
+---
+
+## 10. Update the audit on a laptop
+
+```bash
+cd /root
+sudo git clone https://github.com/abin-actionfi/Laptop-Security-Audit-Monitoring-Tool.git
+cd Laptop-Security-Audit-Monitoring-Tool
+sudo ./install.sh
+sudo rm -rf /root/Laptop-Security-Audit-Monitoring-Tool
+sudo /opt/laptop-audit/audit.sh | grep -A4 'AUDIT SUMMARY'
+```
+
+`install.sh` replaces the code and config. It does not touch `baseline/`, `logs/` or `reports/`.
+
+If you changed the schedule, also:
+
+```bash
+sudo systemctl restart laptop-audit.timer
+```
+
+---
+
+## 11. Change a hardening setting across the fleet
+
+Hardening settings live in `config/harden.conf` in the repository. Changing one on a single laptop does nothing lasting — the next `install.sh` overwrites it.
+
+### 11.1 Change it centrally
+
+Edit `config/harden.conf`, commit and push.
+
+### 11.2 Apply it to each laptop
+
+On each laptop:
+
+```bash
+cd /root
+sudo git clone https://github.com/abin-actionfi/Laptop-Security-Audit-Monitoring-Tool.git
+cd Laptop-Security-Audit-Monitoring-Tool
+sudo ./harden.sh
+```
+
+Read the dry run. Then, listing every account that legitimately holds sudo on that laptop:
+
+```bash
+sudo ./harden.sh --apply --keep-sudo developer
+sudo ./install.sh
+sudo rm -rf /root/Laptop-Security-Audit-Monitoring-Tool
+```
+
+**If you omit a `--keep-sudo` for an account that currently has it, that account loses sudo.** The script logs a critical line when this happens to an account it previously approved. Check `/etc/laptop-audit/approved-admins` first:
+
+```bash
+cat /etc/laptop-audit/approved-admins
+```
+
+### 11.3 Known gap
+
+Re-running `harden.sh` adds firewall rules but does not remove ones that are no longer in the config. After changing `FIREWALL_ALLOW_RULES`, delete the old rule by hand:
+
+```bash
+sudo ufw status numbered
+sudo ufw delete <number>
+```
+
+---
+
+## 12. Allow a USB device
+
+Only do this when there is a business reason, and record it.
+
+### 12.1 Find the device
+
+Plug it in, then:
+
+```bash
+sudo usbguard list-devices --blocked
+```
+
+Note the device's `id` field, for example `0781:5567`.
+
+### 12.2 Allow it permanently
+
+```bash
+sudo usbguard allow-device <rule-id> -p
+sudo usbguard list-devices | grep <id>
+```
+
+`-p` makes it permanent across reboots. Without it, the device is blocked again at the next boot.
+
+### 12.3 Be aware
+
+This edits `/etc/usbguard/rules.conf` directly. The next `harden.sh --apply` overwrites that file and the exception is lost. For an exception that must survive, add the device class to `USB_ALLOWED_CLASSES` in `config/harden.conf` instead — but understand that allowing a class allows every device of that class, not just this one.
+
+---
+
+## 13. Change the audit schedule
+
+The schedule is set by `install.sh`.
+
+For a different time on the same day:
+
+```bash
+sudo ./install.sh 09:30
+```
+
+For a different day or frequency, edit the `OnCalendar=` line in `install.sh`, push, then redeploy to each laptop as in section 10. Examples:
+
+| Schedule | `OnCalendar=` |
+|---|---|
+| Mondays at 15:00 | `Mon *-*-* 15:00:00` |
+| Every weekday at 09:00 | `Mon..Fri *-*-* 09:00:00` |
+| Every day at 02:00 | `*-*-* 02:00:00` |
+
+Then:
+
+```bash
+sudo systemctl restart laptop-audit.timer
+systemctl list-timers laptop-audit.timer
+```
+
+If you shorten the interval, also review the "Audit is stale" alert rule in Grafana — its threshold must stay longer than the gap between runs or it will fire constantly.
+
+---
+
+## 14. Move the monitoring server
+
+### 14.1 On the new server
+
+Install Prometheus and Grafana. Copy `/etc/prometheus/prometheus.yml` from `monitoring-prometheus.yml.example` in the repository and add every laptop's hostname as a target.
+
+Import both dashboards from `dashboards/` in the repository: Grafana → Dashboards → New → Import → Upload JSON file. Point them at the new Prometheus data source.
+
+Recreate the alert rules — they are not in the dashboard JSON.
+
+### 14.2 Update the firewall rule on every laptop
+
+Each laptop's firewall only allows the old server. Change `FIREWALL_ALLOW_RULES` in `config/harden.conf` to the new address, push, and follow section 11 on each laptop. Remember the known gap in 11.3 — delete the old rule by hand.
+
+### 14.3 Verify
+
+```bash
+curl -s localhost:9090/api/v1/query --data-urlencode 'query=up{job="node"}' \
+  | tr ',' '\n' | grep -E '"laptop"|"value"'
+```
+
+Every laptop must return `1`.
+
+---
+
+## 15. Offboard a laptop
+
+### 15.1 Recover the data
+
+The employee's files are in Google Drive, not on the laptop. Confirm before wiping:
+
+```bash
+ls ~/Drive/Work
+```
+
+Transfer ownership of their Drive folders in the Google Workspace admin console.
+
+### 15.2 Remove it from monitoring
+
+On the monitoring server, delete the laptop's target line from `/etc/prometheus/prometheus.yml`, then:
+
+```bash
+promtool check config /etc/prometheus/prometheus.yml
+sudo systemctl reload prometheus
+```
+
+Leaving it in place means a permanently down laptop on the dashboard.
+
+### 15.3 Wipe
+
+Reinstall from scratch before reissuing. Do not hand a hardened laptop to a new employee with the previous one's accounts on it.
+
+### If the laptop is lost or stolen
+
+1. Revoke the employee's Google account access immediately in the Workspace admin console. This kills the rclone mount's token.
+2. Remove the laptop from `prometheus.yml`.
+3. Record the asset ID and the date.
+
+The disk is encrypted, so the data is not readable without the passphrase. Confirm the passphrase for that laptop was unique and is still in the password manager, not reused across the fleet.
+
+---
+
+# 16. Troubleshooting
+
+## The audit did not run
+
+```bash
+systemctl list-timers laptop-audit.timer
+sudo systemctl status laptop-audit.service
+sudo tail -20 /opt/laptop-audit/logs/errors.log
+```
+
+If the timer is missing, `install.sh` was never run or was undone. Re-run section 10.
+
+## A laptop shows DOWN on the dashboard but is switched on
+
+In order:
+
+```bash
+# on the laptop
+systemctl is-active prometheus-node-exporter
+ss -tulnp | grep 9100
+sudo ufw status | grep 9100
+
+# on the monitoring server
+dig +short <laptop-hostname>
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<laptop-hostname>:9100/metrics
+```
+
+| Result | Cause |
+|---|---|
+| node_exporter not active | `sudo systemctl enable --now prometheus-node-exporter` |
+| `dig` returns nothing | DNS isn't resolving the laptop's name. Check the DHCP server registers hostnames. |
+| `curl` returns `000` | The laptop's firewall is blocking the server. Check the allow rule points at the right address. |
+| Everything looks fine | The laptop is off the office network. Pull-based monitoring cannot reach it. |
+
+## The dashboard shows a laptop twice, or with blank columns
+
+Prometheus kept the old series after a label or address change. It clears on its own. To confirm that's all it is:
+
+```bash
+curl -s localhost:9090/api/v1/query --data-urlencode 'query=up{job="node"}' \
+  | tr ',' '\n' | grep -E '"instance"|"laptop"'
+```
+
+One entry per laptop means the live data is correct and the duplicates are stale history inside the dashboard's time range. Set the time range to the last 5 minutes to check.
+
+## The audit reports findings that contradict the laptop's actual state
+
+Two installations exist: the repository clone and `/opt/laptop-audit`. They have separate baselines and both write the same metrics file. If someone ran the audit from a clone, the dashboard is showing that run's numbers.
+
+Only ever run `/opt/laptop-audit/audit.sh` on a provisioned laptop, and delete clones when you are done with them.
+
+## The employee cannot save files
+
+```bash
+systemctl --user status rclone-mount.service
+mountpoint ~/Drive
+```
+
+If the mount is down, the usual cause is an expired Google token:
+
+```bash
+rclone about gdrive:
+```
+
+An authentication error means the employee needs to sign in again. Re-run section 5.2 without `--redirect-folders`, since the folders are already pointed at the Drive.
+
+## Nobody can log in as itadmin
+
+There is no recovery path from inside the running system. Boot from a live USB, mount the encrypted disk with its passphrase, and reset the password in the mounted filesystem.
+
+This depends entirely on the disk passphrase being in the password manager. If both are lost, the laptop must be wiped.
