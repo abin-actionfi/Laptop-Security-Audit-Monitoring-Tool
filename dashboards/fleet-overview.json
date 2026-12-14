@@ -5,8 +5,8 @@
     "name": "ad486hn",
     "namespace": "default",
     "uid": "70f7d35e-909b-4631-bb92-0568339b885c",
-    "resourceVersion": "1797184058451980",
-    "generation": 33,
+    "resourceVersion": "1797242183116994",
+    "generation": 42,
     "creationTimestamp": "2026-11-25T10:19:28Z",
     "labels": {
       "grafana.app/deprecatedInternalID": "4339403633897472"
@@ -15,7 +15,7 @@
       "grafana.app/createdBy": "user:ag566hacbszy8f",
       "grafana.app/saved-from-ui": "Grafana v13.3.2 (bd75498687)",
       "grafana.app/updatedBy": "user:ag566hacbszy8f",
-      "grafana.app/updatedTimestamp": "2026-12-13T17:47:38Z"
+      "grafana.app/updatedTimestamp": "2026-12-14T09:56:23Z"
     }
   },
   "spec": {
@@ -443,14 +443,15 @@
                     "mode": "thresholds"
                   },
                   "custom": {
-                    "align": "auto",
+                    "align": "left",
                     "cellOptions": {
                       "type": "auto"
                     },
                     "footer": {
                       "reducers": []
                     },
-                    "inspect": false
+                    "inspect": false,
+                    "wrapText": false
                   }
                 },
                 "overrides": [
@@ -722,7 +723,7 @@
                       },
                       {
                         "id": "custom.width",
-                        "value": 343
+                        "value": 350
                       }
                     ]
                   },
@@ -748,10 +749,6 @@
                       {
                         "id": "unit",
                         "value": "dtdhms"
-                      },
-                      {
-                        "id": "custom.width",
-                        "value": 150
                       }
                     ]
                   },
@@ -1193,7 +1190,9 @@
                     "footer": {
                       "reducers": []
                     },
-                    "inspect": false
+                    "inspect": false,
+                    "wrapHeaderText": false,
+                    "wrapText": true
                   }
                 },
                 "overrides": [
@@ -1239,14 +1238,96 @@
                       "scope": "series",
                       "options": "Findings"
                     },
-                    "properties": [
-                      {
-                        "id": "custom.width",
-                        "value": 400
-                      }
-                    ]
+                    "properties": []
                   }
                 ]
+              }
+            }
+          }
+        }
+      },
+      "panel-7": {
+        "kind": "Panel",
+        "spec": {
+          "id": 7,
+          "title": "Not seen in 7 days",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "bg5685frhz1moa"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "exemplar": false,
+                        "expr": "count(max_over_time(up{job=\"node\"}[7d]) == 0) or vector(0)",
+                        "format": "table",
+                        "instant": true,
+                        "legendFormat": "__auto",
+                        "range": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.3.2",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "area",
+                "justifyMode": "auto",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "auto",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "dark-green"
+                      },
+                      {
+                        "value": 1,
+                        "color": "dark-red"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  }
+                },
+                "overrides": []
               }
             }
           }
@@ -1262,21 +1343,21 @@
             "spec": {
               "x": 0,
               "y": 0,
-              "width": 9,
-              "height": 8,
+              "width": 16,
+              "height": 12,
               "element": {
                 "kind": "ElementReference",
-                "name": "panel-2"
+                "name": "panel-1"
               }
             }
           },
           {
             "kind": "GridLayoutItem",
             "spec": {
-              "x": 9,
+              "x": 16,
               "y": 0,
-              "width": 11,
-              "height": 8,
+              "width": 8,
+              "height": 12,
               "element": {
                 "kind": "ElementReference",
                 "name": "panel-6"
@@ -1286,8 +1367,8 @@
           {
             "kind": "GridLayoutItem",
             "spec": {
-              "x": 20,
-              "y": 0,
+              "x": 0,
+              "y": 12,
               "width": 4,
               "height": 8,
               "element": {
@@ -1299,21 +1380,8 @@
           {
             "kind": "GridLayoutItem",
             "spec": {
-              "x": 0,
-              "y": 8,
-              "width": 20,
-              "height": 16,
-              "element": {
-                "kind": "ElementReference",
-                "name": "panel-1"
-              }
-            }
-          },
-          {
-            "kind": "GridLayoutItem",
-            "spec": {
-              "x": 20,
-              "y": 8,
+              "x": 4,
+              "y": 12,
               "width": 4,
               "height": 8,
               "element": {
@@ -1325,13 +1393,39 @@
           {
             "kind": "GridLayoutItem",
             "spec": {
-              "x": 20,
-              "y": 16,
+              "x": 8,
+              "y": 12,
+              "width": 4,
+              "height": 8,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-7"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 12,
+              "y": 12,
               "width": 4,
               "height": 8,
               "element": {
                 "kind": "ElementReference",
                 "name": "panel-5"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 16,
+              "y": 12,
+              "width": 8,
+              "height": 8,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-2"
               }
             }
           }
@@ -1346,10 +1440,11 @@
       "timezone": "browser",
       "from": "now-6h",
       "to": "now",
-      "autoRefresh": "30s",
+      "autoRefresh": "15s",
       "autoRefreshIntervals": [
         "5s",
         "10s",
+        "15s",
         "30s",
         "1m",
         "5m",
