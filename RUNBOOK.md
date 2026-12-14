@@ -261,9 +261,30 @@ This is deliberate. `harden.sh` must not stay on a laptop in the field. The audi
 
 ### 7.2 Final check
 
+Run all of these. Each one catches a step that can silently not have happened.
+
 ```bash
+lsblk -o NAME,TYPE | grep -q crypt && echo "encrypted OK"
+systemctl list-timers laptop-audit.timer | grep -q laptop-audit && echo "timer OK"
+test -x /opt/laptop-audit/audit.sh && echo "audit installed OK"
+systemctl is-active --quiet usbguard && echo "usbguard OK"
+sudo ufw status | grep -q 'Status: active' && echo "firewall OK"
+getent group sudo
 sudo /opt/laptop-audit/audit.sh | grep -A6 'AUDIT SUMMARY'
 ```
+
+Six `OK` lines, a sudo group containing only `itadmin` plus any `--keep-sudo` accounts, and an audit that completes.
+
+The timer and `/opt` checks matter most. A laptop where `install.sh` was skipped still looks fine from the dashboard for days — it reports CPU and memory through node_exporter, and its audit figures simply never change. Nobody notices until someone asks why one laptop's findings are a week old.
+
+Then on the **monitoring server**, confirm the laptop is actually being scraped:
+
+```bash
+curl -s --data-urlencode 'query=up{job="node"}' localhost:9090/api/v1/query \
+  | python3 -c 'import sys,json;[print(r["metric"]["instance"],"=",r["value"][1]) for r in json.load(sys.stdin)["data"]["result"]]'
+```
+
+The new laptop must print `= 1`. Anything else, go to section 16.
 
 Record the laptop in the asset register: asset ID, employee, date provisioned, whether anyone besides `itadmin` holds sudo.
 
@@ -397,13 +418,17 @@ sudo rm -rf /root/Laptop-Security-Audit-Monitoring-Tool
 cat /etc/laptop-audit/approved-admins
 ```
 
-### 11.3 Known gap
+### 11.3 Firewall rules are replaced, not accumulated
 
-Re-running `harden.sh` adds firewall rules but does not remove ones that are no longer in the config. After changing `FIREWALL_ALLOW_RULES`, delete the old rule by hand:
+`harden.sh` labels every rule it adds with a `harden.sh` comment, and deletes all rules carrying that label before adding the configured set. Change `FIREWALL_ALLOW_RULES`, re-run, and the laptop ends up with exactly the rules in the config — the old address is removed for you.
+
+Rules added by hand carry no label and are never touched.
+
+One transition case: a laptop hardened before this behaviour existed has an unlabelled rule. The first run usually replaces it in place, because ufw treats an identical rule as the same rule. If you see two rules for the same port afterwards, delete the unlabelled one by hand, once:
 
 ```bash
 sudo ufw status numbered
-sudo ufw delete <number>
+sudo ufw delete <number of the unlabelled rule>
 ```
 
 ---
@@ -478,7 +503,9 @@ Recreate the alert rules — they are not in the dashboard JSON.
 
 ### 14.2 Update the firewall rule on every laptop
 
-Each laptop's firewall only allows the old server. Change `FIREWALL_ALLOW_RULES` in `config/harden.conf` to the new address, push, and follow section 11 on each laptop. Remember the known gap in 11.3 — delete the old rule by hand.
+Each laptop's firewall only allows the old server. Change `FIREWALL_ALLOW_RULES` in `config/harden.conf` to the new address, push, and follow section 11 on each laptop. The rule for the old server is removed automatically.
+
+Until a laptop has been through this, it is unreachable from the new server and will show as DOWN. Expect the fleet to go red and come back one laptop at a time.
 
 ### 14.3 Verify
 
@@ -551,16 +578,35 @@ ss -tulnp | grep 9100
 sudo ufw status | grep 9100
 
 # on the monitoring server
-dig +short <laptop-hostname>
+getent hosts <laptop-hostname>
 curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<laptop-hostname>:9100/metrics
 ```
 
 | Result | Cause |
 |---|---|
 | node_exporter not active | `sudo systemctl enable --now prometheus-node-exporter` |
-| `dig` returns nothing | DNS isn't resolving the laptop's name. Check the DHCP server registers hostnames. |
-| `curl` returns `000` | The laptop's firewall is blocking the server. Check the allow rule points at the right address. |
+| `getent` returns nothing | The monitoring server cannot resolve the name. See below — this is the one that catches people. |
+| `getent` works but `curl` returns `000` | The laptop's firewall is blocking the server. Check the allow rule points at the right address. |
 | Everything looks fine | The laptop is off the office network. Pull-based monitoring cannot reach it. |
+
+### Use `getent`, not `dig`
+
+Prometheus resolves hostnames through the system resolver, which is what `getent hosts` uses. `dig` queries a DNS server directly, and the two can disagree.
+
+In particular, `dig @<dhcp-server> <hostname>` will often answer correctly while the monitoring server itself cannot resolve that name at all — the DHCP server knows it, but nothing has told the monitoring server to ask that DHCP server. Testing with `dig` in that situation tells you DNS is fine when it is not.
+
+A laptop in this state looks identical to a dead one: node_exporter running, firewall correct, `up = 0` on the dashboard, and `curl` returning `000`.
+
+To see exactly what Prometheus thinks, rather than inferring it:
+
+```bash
+curl -s --data-urlencode 'query=up{job="node"}' localhost:9090/api/v1/query \
+  | python3 -c 'import sys,json;[print(r["metric"]["instance"],"=",r["value"][1]) for r in json.load(sys.stdin)["data"]["result"]]'
+```
+
+Every laptop should print `= 1`. Do not use a check that pipes this through `tr` and `grep` — the value can end up on a line the filter misses, and a down target then looks identical to a healthy one.
+
+If the name genuinely cannot be resolved and the DHCP server will not register hostnames, the fallback is a DHCP reservation plus an entry in the monitoring server's `/etc/hosts`. That works, but it is a per-laptop entry someone has to maintain.
 
 ## The dashboard shows a laptop twice, or with blank columns
 
