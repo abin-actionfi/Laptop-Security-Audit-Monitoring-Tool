@@ -72,6 +72,8 @@ validate_itadmin_password() {
 }
 
 harden_firewall() {
+    local tag="harden.sh"
+
     if ! command -v ufw >/dev/null 2>&1; then
         log_info "firewall: ufw is not installed"
         return 1
@@ -85,6 +87,27 @@ harden_firewall() {
         log_info "firewall: WOULD set default incoming to $FIREWALL_DEFAULT_INCOMING and logging to $FIREWALL_LOGGING"
     fi
 
+    local old_rules num
+    old_rules=$(ufw status numbered 2>/dev/null \
+        | grep -F "# $tag" \
+        | sed -E 's/^\[[[:space:]]*([0-9]+)\].*/\1/' \
+        | sort -rn)
+
+    if [ -n "$old_rules" ]; then
+        if [ "$APPLY" -eq 1 ]; then
+            for num in $old_rules; do
+                if ufw --force delete "$num" >/dev/null 2>&1; then
+                    log_info "firewall: removed previous rule $num"
+                else
+                    log_info "firewall: could not remove previous rule $num"
+                    return 1
+                fi
+            done
+        else
+            log_info "firewall: WOULD remove $(echo "$old_rules" | wc -l) previous rule(s) tagged $tag"
+        fi
+    fi
+
     local rule
     local -a rule_args
 
@@ -93,7 +116,7 @@ harden_firewall() {
 
         if [ "$APPLY" -eq 1 ]; then
             read -ra rule_args <<< "$rule"
-            if ufw allow "${rule_args[@]}"; then
+            if ufw allow "${rule_args[@]}" comment "$tag"; then
                 log_info "firewall: allowed $rule"
             else
                 log_info "firewall: failed to add rule: $rule, not enabling"
