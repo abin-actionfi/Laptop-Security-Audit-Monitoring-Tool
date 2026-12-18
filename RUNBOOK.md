@@ -23,7 +23,7 @@ For what the tool is and how it works, see `README.md`. For why it was built thi
 10. [Update the audit on a laptop](#10-update-the-audit-on-a-laptop)
 11. [Change a hardening setting across the fleet](#11-change-a-hardening-setting-across-the-fleet)
 12. [Allow a USB device](#12-allow-a-usb-device)
-13. [Change the audit schedule](#13-change-the-audit-schedule)
+13. [Timers: check what is scheduled, change the audit schedule](#13-timers-check-what-is-scheduled-change-the-audit-schedule)
 14. [Move the monitoring server](#14-move-the-monitoring-server)
 15. [Offboard a laptop](#15-offboard-a-laptop)
 
@@ -462,7 +462,35 @@ This edits `/etc/usbguard/rules.conf` directly. The next `harden.sh --apply` ove
 
 ---
 
-## 13. Change the audit schedule
+## 13. Timers: check what is scheduled, change the audit schedule
+
+### 13.1 See what is scheduled now
+
+Every scheduled job on a laptop, soonest first:
+
+```bash
+systemctl list-timers --all
+```
+
+`NEXT` is when it fires next, `LAST` when it last fired. A blank `LAST` means it has never run since the timer was enabled — on a freshly provisioned laptop that is expected, on an older one it means something is wrong.
+
+Just the audit:
+
+```bash
+systemctl list-timers laptop-audit.timer
+systemctl status laptop-audit.timer
+```
+
+What is actually installed, including any drop-in overrides:
+
+```bash
+systemctl cat laptop-audit.timer
+systemctl cat laptop-audit.service
+```
+
+The audit itself also reports this. Its `SCHEDULED TASKS` section counts cron entries, system timers and per-user timers, and raises a CRIT for any that run from a temp folder.
+
+### 13.2 Change the time
 
 The schedule is set by `install.sh`.
 
@@ -486,6 +514,37 @@ Then:
 sudo systemctl restart laptop-audit.timer
 systemctl list-timers laptop-audit.timer
 ```
+
+### 13.3 If you edited a unit file directly
+
+`install.sh` writes `/etc/systemd/system/laptop-audit.timer` and overwrites it on every redeploy, so edits made there are lost at the next `install.sh` run. Change `install.sh` and redeploy instead.
+
+If you do edit a unit file on a laptop, systemd will not notice until told:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart laptop-audit.timer
+systemctl list-timers laptop-audit.timer
+```
+
+Skipping `daemon-reload` is the usual reason a schedule change appears to do nothing.
+
+To change a timer without your edit being overwritten, use a drop-in instead of editing the unit:
+
+```bash
+sudo mkdir -p /etc/systemd/system/laptop-audit.timer.d
+sudo tee /etc/systemd/system/laptop-audit.timer.d/10-schedule.conf <<'EOF'
+[Timer]
+OnCalendar=
+OnCalendar=Mon..Fri *-*-* 09:00:00
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart laptop-audit.timer
+```
+
+The empty `OnCalendar=` is required. Without it the drop-in adds a second schedule rather than replacing the first, and the audit runs twice.
+
+### 13.4 Keep the stale alert in step
 
 If you shorten the interval, also review the "Audit is stale" alert rule in Grafana — its threshold must stay longer than the gap between runs or it will fire constantly.
 

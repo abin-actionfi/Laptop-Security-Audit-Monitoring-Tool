@@ -277,7 +277,8 @@ harden_admin() {
     [ -f "$approved_file" ] && recorded=$(tr '\n' ' ' < "$approved_file")
 
     if [ "$APPLY" -ne 1 ]; then
-        log_info "accounts: WOULD keep sudo for $IT_ADMIN_ACCOUNT ${KEEP_SUDO[*]}and remove everyone else"
+        local -a keep=("$IT_ADMIN_ACCOUNT" "${KEEP_SUDO[@]}")
+        log_info "accounts: WOULD keep sudo for ${keep[*]} and remove everyone else"
         return 0
     fi
 

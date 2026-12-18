@@ -48,11 +48,9 @@ check_firewall
 check_ssh
 check_updates
 check_ports
-check_services
 check_world_writable_files
-check_hidden_executables
 check_suspicious_processes
-check_system_cron
+check_scheduled_tasks
 check_integrity
 check_admin_accounts
 check_firewall_policy

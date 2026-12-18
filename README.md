@@ -69,7 +69,6 @@ Each check gives one verdict: `[OK]` passed, `[WARN]` worth reviewing, `[CRIT]` 
 | `ufw` default incoming policy and logging level match the config | OK / WARN / CRIT |
 | SSH: `PermitRootLogin yes` is CRIT, password login enabled is WARN. Passes if no SSH server is installed. | OK / WARN / CRIT |
 | Ports listening on all interfaces, minus an allowlist of ports and programs | OK / WARN |
-| Services that are often unneeded | OK / WARN |
 
 ### Hardening verification
 
@@ -88,9 +87,8 @@ These confirm that what `harden.sh` applied is still in place.
 | Check | Verdicts |
 |---|---|
 | World-writable files in the configured folders | OK / WARN |
-| Hidden executables in the configured folders | OK / WARN |
 | Processes running from temp folders or Downloads, or whose executable was deleted | OK / WARN |
-| Active cron entries, with entries running from temp folders flagged | OK / CRIT |
+| Scheduled tasks: cron entries, systemd timers and per-user timers, with anything running from a temp folder flagged | OK / CRIT |
 | SHA-256 hashes of monitored files compared against a saved baseline | OK / CRIT |
 
 The audit is **non-destructive**. Every check only reads. The one thing it deletes is its own old reports.
@@ -140,14 +138,12 @@ Two files, both loaded with `source`, so both must be valid Bash. Both are insta
 | `DISK_MOUNT` | `/` |
 | `REPORT_KEEP_DAYS` | `30` |
 | `INTEGRITY_FILES` | passwd, shadow, sudoers, hosts, crontab |
-| `RISKY_SERVICES` | avahi-daemon, cups-browsed, bluetooth, gnome-remote-desktop, snapd |
 | `ALLOWED_PUBLIC_PORTS` | `9100` — node_exporter has to be reachable |
 | `ALLOWED_PUBLIC_PROCESSES` | `firefox` — its ports change every run, so they can't be listed by number |
 | `WORLD_WRITABLE_DIRS` | `/etc /usr /var` |
-| `HIDDEN_EXEC_DIRS` | `/tmp /var/tmp /dev/shm /root /home` |
-| `HIDDEN_EXEC_PRUNE` | `.cache .local .mozilla .config snap` |
 | `SUSPICIOUS_PROCESS_PATHS` | temp folders and `~/Downloads` |
 | `SUSPICIOUS_CRON_PATHS`, `CRON_FILES` | temp folders; system cron locations |
+| `USER_UNIT_DIRS` | where per-user systemd timers live |
 | `METRICS_FILE` | node_exporter's textfile folder |
 | `APPROVED_ADMINS` | `itadmin` |
 

@@ -158,26 +158,6 @@ check_ports() {
     fi
 }
 
-check_services() {
-    section "RUNNING SERVICES"
-
-    local found=0
-    local svc
-
-        for svc in "${RISKY_SERVICES[@]}"; do
-        if systemctl is-active --quiet "$svc"; then
-            log_warn "Service running that is often not needed: $svc"
-            found=1
-        fi
-    done
-
-    if [ "$found" -eq 0 ]; then
-        log_ok "None of the commonly unneeded services are running"
-    else
-        recommend "Disable unused services: systemctl disable --now <service>"
-    fi
-}
-
 check_system() {
  echo "===== SYSTEM INFORMATION ====="
 
