@@ -9,6 +9,7 @@ For what the tool is and how it works, see `README.md`. For why it was built thi
 ## Contents
 
 **Provisioning**
+
 1. [Before you start](#1-before-you-start)
 2. [Install Ubuntu](#2-install-ubuntu)
 3. [Harden the laptop](#3-harden-the-laptop)
@@ -18,6 +19,7 @@ For what the tool is and how it works, see `README.md`. For why it was built thi
 7. [Hand over](#7-hand-over)
 
 **Routine tasks**
+
 8. [Investigate a critical finding](#8-investigate-a-critical-finding)
 9. [Accept a legitimate file change](#9-accept-a-legitimate-file-change)
 10. [Update the audit on a laptop](#10-update-the-audit-on-a-laptop)
@@ -28,6 +30,7 @@ For what the tool is and how it works, see `README.md`. For why it was built thi
 15. [Offboard a laptop](#15-offboard-a-laptop)
 
 **When something breaks**
+
 16. [Troubleshooting](#16-troubleshooting)
 
 ---
