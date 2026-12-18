@@ -45,7 +45,7 @@ Have these ready. You cannot finish provisioning without all of them.
 | `itadmin` password | You choose it. Must be at least 12 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
 | Monitoring server address | Whatever Prometheus runs on |
 | Google OAuth client ID and secret | The company Google Cloud project |
-| Employee's name and account name | HR or the line manager |
+| Employee's name and account name | ... |
 
 Check that `config/harden.conf` in the repository has the real monitoring server address, not the `192.0.2.10` placeholder:
 
