@@ -15,12 +15,12 @@ fi
 source "$CONFIG_FILE"
 
 APPLY=0
-ITADMIN_PASSWORD=""
+ADMIN_PASSWORD=""
 KEEP_SUDO=()
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--apply) APPLY=1 ;;
-		--itadmin-password) ITADMIN_PASSWORD="${2:-}"; shift ;;
+		--admin-password) ADMIN_PASSWORD="${2:-}"; shift ;;
 		--keep-sudo) KEEP_SUDO+=("${2:-}"); shift ;;
 		*) echo "ERROR: unknown option: $1" >&2; exit 1 ;;
 	esac
@@ -33,34 +33,34 @@ else
     log_info "mode: dry run"
 fi
 
-validate_itadmin_password() {
-    [ -z "$ITADMIN_PASSWORD" ] && return 0
+validate_admin_password() {
+    [ -z "$ADMIN_PASSWORD" ] && return 0
 
     local -a problems=()
     local problem
 
-    if [ "${#ITADMIN_PASSWORD}" -lt "$PASSWORD_MIN_LENGTH" ]; then
+    if [ "${#ADMIN_PASSWORD}" -lt "$PASSWORD_MIN_LENGTH" ]; then
         problems+=("shorter than $PASSWORD_MIN_LENGTH characters")
     fi
 
-    if [ "$PASSWORD_REQUIRE_UPPERCASE" -eq 1 ] && [[ "$ITADMIN_PASSWORD" != *[[:upper:]]* ]]; then
+    if [ "$PASSWORD_REQUIRE_UPPERCASE" -eq 1 ] && [[ "$ADMIN_PASSWORD" != *[[:upper:]]* ]]; then
         problems+=("no uppercase letter")
     fi
 
-    if [ "$PASSWORD_REQUIRE_LOWERCASE" -eq 1 ] && [[ "$ITADMIN_PASSWORD" != *[[:lower:]]* ]]; then
+    if [ "$PASSWORD_REQUIRE_LOWERCASE" -eq 1 ] && [[ "$ADMIN_PASSWORD" != *[[:lower:]]* ]]; then
         problems+=("no lowercase letter")
     fi
 
-    if [ "$PASSWORD_REQUIRE_NUMBER" -eq 1 ] && [[ "$ITADMIN_PASSWORD" != *[[:digit:]]* ]]; then
+    if [ "$PASSWORD_REQUIRE_NUMBER" -eq 1 ] && [[ "$ADMIN_PASSWORD" != *[[:digit:]]* ]]; then
         problems+=("no number")
     fi
 
-    if [ "$PASSWORD_REQUIRE_SPECIAL" -eq 1 ] && [[ "$ITADMIN_PASSWORD" != *[^[:alnum:]]* ]]; then
+    if [ "$PASSWORD_REQUIRE_SPECIAL" -eq 1 ] && [[ "$ADMIN_PASSWORD" != *[^[:alnum:]]* ]]; then
         problems+=("no special character")
     fi
 
     if [ "${#problems[@]}" -gt 0 ]; then
-        log_info "accounts: --itadmin-password does not meet the policy in $CONFIG_FILE"
+        log_info "accounts: --admin-password does not meet the policy in $CONFIG_FILE"
         for problem in "${problems[@]}"; do
             log_info "accounts:   - $problem"
         done
@@ -68,7 +68,7 @@ validate_itadmin_password() {
         exit 1
     fi
 
-    log_info "accounts: --itadmin-password meets the policy"
+    log_info "accounts: --admin-password meets the policy"
 }
 
 harden_firewall() {
@@ -277,29 +277,38 @@ harden_admin() {
     [ -f "$approved_file" ] && recorded=$(tr '\n' ' ' < "$approved_file")
 
     if [ "$APPLY" -ne 1 ]; then
-        local -a keep=("$IT_ADMIN_ACCOUNT" "${KEEP_SUDO[@]}")
+        local -a keep=("$ADMIN_ACCOUNT" "${KEEP_SUDO[@]}")
         log_info "accounts: WOULD keep sudo for ${keep[*]} and remove everyone else"
+        log_info "accounts: WOULD hide $ADMIN_ACCOUNT from the login screen and the user list"
         return 0
     fi
 
-    if ! id "$IT_ADMIN_ACCOUNT" >/dev/null 2>&1; then
-        adduser --disabled-password --gecos "" "$IT_ADMIN_ACCOUNT"
+    if ! id "$ADMIN_ACCOUNT" >/dev/null 2>&1; then
+        adduser --disabled-password --gecos "" "$ADMIN_ACCOUNT"
     fi
-    usermod -aG sudo "$IT_ADMIN_ACCOUNT"
+    usermod -aG sudo "$ADMIN_ACCOUNT"
 
-    if [ -n "$ITADMIN_PASSWORD" ]; then
-        echo "$IT_ADMIN_ACCOUNT:$ITADMIN_PASSWORD" | chpasswd
+    # Hide the account from the GDM greeter and Settings > Users. It can still
+    # be used from "Not listed?", from a terminal, and with sudo.
+    mkdir -p /var/lib/AccountsService/users
+    printf '[User]\nSystemAccount=true\n' > "/var/lib/AccountsService/users/$ADMIN_ACCOUNT"
+    chmod 600 "/var/lib/AccountsService/users/$ADMIN_ACCOUNT"
+    systemctl try-restart accounts-daemon >/dev/null 2>&1
+    log_info "accounts: $ADMIN_ACCOUNT hidden from the login screen"
+
+    if [ -n "$ADMIN_PASSWORD" ]; then
+        echo "$ADMIN_ACCOUNT:$ADMIN_PASSWORD" | chpasswd
     fi
 
-    if [ "$(passwd -S "$IT_ADMIN_ACCOUNT" | cut -d' ' -f2)" != "P" ]; then
-        log_info "accounts: $IT_ADMIN_ACCOUNT has no usable password, nobody removed from sudo"
-        log_info "accounts: run again with --itadmin-password 'password'"
+    if [ "$(passwd -S "$ADMIN_ACCOUNT" | cut -d' ' -f2)" != "P" ]; then
+        log_info "accounts: $ADMIN_ACCOUNT has no usable password, nobody removed from sudo"
+        log_info "accounts: run again with --admin-password 'password'"
         return 1
     fi
 
     IFS=, read -ra members <<< "$(getent group sudo | cut -d: -f4)"
     for member in "${members[@]}"; do
-        [ "$member" = "$IT_ADMIN_ACCOUNT" ] && continue
+        [ "$member" = "$ADMIN_ACCOUNT" ] && continue
 
         if [[ " ${KEEP_SUDO[*]} " == *" $member "* ]]; then
             log_info "accounts: $member keeps sudo"
@@ -315,12 +324,12 @@ harden_admin() {
     done
 
     mkdir -p "$(dirname "$approved_file")"
-    printf '%s\n' "$IT_ADMIN_ACCOUNT" "${KEEP_SUDO[@]}" > "$approved_file"
+    printf '%s\n' "$ADMIN_ACCOUNT" "${KEEP_SUDO[@]}" > "$approved_file"
     chmod 644 "$approved_file"
     log_info "accounts: recorded approved admins in $approved_file"
 }
 
-validate_itadmin_password
+validate_admin_password
 harden_firewall
 harden_usb
 harden_screenlock

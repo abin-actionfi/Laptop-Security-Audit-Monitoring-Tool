@@ -27,7 +27,7 @@ Step-by-step provisioning instructions are in the runbook. The short version:
 
 ```bash
 sudo ./harden.sh                                     # dry run — read the output first
-sudo ./harden.sh --apply --itadmin-password 'secret'
+sudo ./harden.sh --apply --admin-password 'secret'
 sudo ./install.sh
 # log out, log in as the employee
 ./setup-cloud.sh --client-id ... --client-secret ... --redirect-folders
@@ -77,6 +77,7 @@ These confirm that what provisioning applied is still in place.
 | Check | Verdicts |
 |---|---|
 | Admin accounts match the approved list; no extra UID 0 accounts, `NOPASSWD` rules or empty passwords | OK / CRIT |
+| The admin account is hidden from the login screen | OK / WARN |
 | usbguard installed, running, with rules present and unknown devices blocked | OK / WARN / CRIT |
 | Screen lock idle delay, lock enabled, settings locked against user changes, dconf database current | OK / CRIT |
 | Password policy present in PAM and matching the configured length and character rules | OK / CRIT |
@@ -148,7 +149,7 @@ Two files, both loaded with `source`, so both must be valid Bash. Both are insta
 | `SUSPICIOUS_CRON_PATHS`, `CRON_FILES` | temp folders; system cron locations |
 | `USER_UNIT_DIRS` | where per-user systemd timers live |
 | `METRICS_FILE` | node_exporter's textfile folder |
-| `APPROVED_ADMINS` | `itadmin` |
+| `APPROVED_ADMINS` | `admin` |
 
 ### `config/harden.conf` — what gets enforced
 
@@ -161,7 +162,7 @@ Read by `harden.sh` when applying settings **and** by `audit.sh` when verifying 
 | `USB_ALLOWED_CLASSES` | hubs, keyboards/mice, webcams, audio, Bluetooth. Mass storage is absent, which is what blocks USB sticks. |
 | `SCREEN_LOCK_IDLE_SECONDS` | `300` |
 | `PASSWORD_MIN_LENGTH` + four character-class flags | `12`, all required |
-| `IT_ADMIN_ACCOUNT` | `itadmin` |
+| `ADMIN_ACCOUNT` | `admin` — created, kept in sudo, and hidden from the login screen |
 | `CLOUD_PACKAGES` | `rclone fuse3` |
 
 ### Things to know

@@ -45,7 +45,7 @@ Have these ready. You cannot finish provisioning without all of them.
 |---|---|
 | Asset ID for this laptop | The sticker on the chassis |
 | Disk encryption passphrase | You choose it. Record it in the IT password manager before you type it. |
-| `itadmin` password | You choose it. Must be at least 12 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
+| `admin` password | You choose it. Must be at least 12 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
 | Monitoring server address | Whatever Prometheus runs on |
 | Google OAuth client ID and secret | The company Google Cloud project |
 | Employee's name and account name | Provided when the laptop is assigned |
@@ -111,22 +111,22 @@ This changes nothing. Read every line. Each one starts with `WOULD`. Confirm:
 
 - The firewall rule names your monitoring server, not `192.0.2.10`
 - The USB class list is what you expect
-- The accounts line names only `itadmin`
+- The accounts line names only `admin`
 
 If anything is wrong, fix `config/harden.conf` and run the dry run again.
 
 ### 3.3 Apply
 
 ```bash
-sudo ./harden.sh --apply --itadmin-password 'YourPasswordHere'
+sudo ./harden.sh --apply --admin-password 'YourPasswordHere'
 ```
 
 The password is checked against the policy before anything is applied. If it's rejected, nothing has changed — pick a stronger one and run again.
 
-**This removes sudo from every account except `itadmin`.** If this laptop genuinely needs a second administrator, add `--keep-sudo <username>` once per account, before running:
+**This removes sudo from every account except `admin`.** If this laptop genuinely needs a second administrator, add `--keep-sudo <username>` once per account, before running:
 
 ```bash
-sudo ./harden.sh --apply --itadmin-password 'YourPasswordHere' --keep-sudo developer
+sudo ./harden.sh --apply --admin-password 'YourPasswordHere' --keep-sudo developer
 ```
 
 ### 3.4 Verify
@@ -137,7 +137,9 @@ sudo systemctl is-active usbguard
 getent group sudo
 ```
 
-Expect: default incoming `deny` with one allow rule for port 9100; usbguard `active`; the sudo group containing only `itadmin` plus anyone you passed with `--keep-sudo`.
+Expect: default incoming `deny` with one allow rule for port 9100; usbguard `active`; the sudo group containing only `admin` plus anyone you passed with `--keep-sudo`.
+
+`admin` is hidden from the login screen, so the employee only sees their own profile. To log in as `admin` at the desktop, use **Not listed?** on the greeter.
 
 ---
 
@@ -168,7 +170,7 @@ This step runs as the **employee**, not root, because only they can sign in to t
 
 ### 5.1 Switch to the employee
 
-Log out of `itadmin` and log in as the employee, at the desktop. This will open a browser, so it has to be a graphical session.
+Log out of `admin` and log in as the employee, at the desktop. This will open a browser, so it has to be a graphical session.
 
 ### 5.2 Run the script
 
@@ -213,7 +215,7 @@ On the **monitoring server**, not the laptop.
 
 ### 6.1 Install node_exporter on the laptop
 
-Back on the laptop, as `itadmin`:
+Back on the laptop, as `admin`:
 
 ```bash
 sudo apt install -y prometheus-node-exporter
@@ -272,7 +274,7 @@ getent group sudo
 sudo /opt/laptop-audit/audit.sh | grep -A6 'AUDIT SUMMARY'
 ```
 
-Six `OK` lines, a sudo group containing only `itadmin` plus any `--keep-sudo` accounts, and an audit that completes.
+Six `OK` lines, a sudo group containing only `admin` plus any `--keep-sudo` accounts, and an audit that completes.
 
 The timer and `/opt` checks matter most. A laptop where `install.sh` was skipped still looks fine from the dashboard for days — it reports CPU and memory through node_exporter, and its audit figures simply never change. Nobody notices until someone asks why one laptop's findings are a week old.
 
@@ -285,7 +287,7 @@ curl -s --data-urlencode 'query=up{job="node"}' localhost:9090/api/v1/query \
 
 The new laptop must print `= 1`. Anything else, go to section 16.
 
-Record the laptop in the asset register: asset ID, employee, date provisioned, whether anyone besides `itadmin` holds sudo.
+Record the laptop in the asset register: asset ID, employee, date provisioned, whether anyone besides `admin` holds sudo.
 
 ### 7.3 Tell the employee
 
@@ -710,7 +712,7 @@ The audit raises a CRIT when no mount is present, so this normally surfaces on t
 
 The audit cannot tell a working mount from one whose token has expired: both look mounted. `rclone about gdrive:` is the check for that.
 
-## Nobody can log in as itadmin
+## Nobody can log in as admin
 
 There is no recovery path from inside the running system. Boot from a live USB, mount the encrypted disk with its passphrase, and reset the password in the mounted filesystem.
 

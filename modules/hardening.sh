@@ -29,10 +29,19 @@ check_admin_accounts() {
     crit_each "NOPASSWD sudo rule in" <<< "$(grep -rlE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d/ 2>/dev/null)"
     crit_each "Account with empty password" <<< "$(awk -F: '$2=="" {print $1}' /etc/shadow)"
 
+    if id "$ADMIN_ACCOUNT" >/dev/null 2>&1; then
+        if grep -qx "SystemAccount=true" "/var/lib/AccountsService/users/$ADMIN_ACCOUNT" 2>/dev/null; then
+            log_ok "$ADMIN_ACCOUNT is hidden from the login screen"
+        else
+            log_warn "$ADMIN_ACCOUNT is visible on the login screen"
+            recommend "Hide the admin account: re-run harden.sh --apply"
+        fi
+    fi
+
     if [ "$CRIT_COUNT" -eq "$before" ]; then
         log_ok "Admin accounts match the approved list"
     else
-        recommend "Remove unneeded admin rights: gpasswd -d <user> sudo (keep one IT admin)"
+        recommend "Remove unneeded admin rights: gpasswd -d <user> sudo (keep one admin)"
     fi
 }
 
