@@ -113,7 +113,7 @@ This re-hashes the monitored files and overwrites the baseline. It does not run 
 
 ### Schedule
 
-Every Monday at 15:00 by default. `sudo ./install.sh 16:30` sets a different time. The timer uses `Persistent=true`, so a laptop that was off runs the audit once after the next boot rather than once per missed week.
+Set by `AUDIT_SCHEDULE` in `config/audit.conf`, in systemd calendar syntax. `install.sh` writes it into the timer and refuses to install an expression systemd can't parse. The timer uses `Persistent=true`, so a laptop that was off runs the audit once after the next boot rather than once per missed week.
 
 ```bash
 systemctl list-timers laptop-audit.timer     # next and last run
@@ -137,6 +137,7 @@ Two files, both loaded with `source`, so both must be valid Bash. Both are insta
 | `USAGE_THRESHOLD` | `80` |
 | `DISK_MOUNT` | `/` |
 | `REPORT_KEEP_DAYS` | `30` |
+| `AUDIT_SCHEDULE` | `Mon *-*-* 15:00:00` — when the timer runs, systemd calendar syntax |
 | `INTEGRITY_FILES` | passwd, shadow, sudoers, hosts, crontab |
 | `ALLOWED_PUBLIC_PORTS` | `9100` — node_exporter has to be reachable |
 | `ALLOWED_PUBLIC_PROCESSES` | `firefox` — its ports change every run, so they can't be listed by number |
@@ -223,8 +224,8 @@ laptop-security-audit/
 ├── lib/
 │   └── common.sh               verdicts, counters, alert log, summary, metrics
 ├── modules/
-│   ├── system_info.sh          resources, firewall, SSH, updates, ports, services
-│   ├── suspicious_activity.sh  permissions, hidden files, processes, cron
+│   ├── system_info.sh          resources, firewall, SSH, updates, open ports
+│   ├── suspicious_activity.sh  permissions, processes, scheduled tasks
 │   ├── integrity.sh            hash baseline and comparison
 │   └── hardening.sh            verification of what harden.sh applied
 ├── dashboards/                 Grafana dashboard JSON
@@ -247,14 +248,10 @@ laptop-security-audit/
 - Only `ufw` is checked for the firewall. No SUID/SGID check.
 - Ubuntu and Debian only. This is not a replacement for antivirus or EDR.
 
-The reasoning behind each design choice, and the alternatives that were rejected, is in the separate design document rather than here.
-
 ---
 
 ## Not built yet
 
-- Disabling unneeded services as part of `harden.sh` (the audit flags them; nothing turns them off)
-- Removing firewall rules that are no longer in the config when `harden.sh` re-runs
 - Per-check compliance metrics, so the dashboard can show which controls are on across the fleet
 - Alert delivery to email or chat
 - TLS and authentication in front of Grafana

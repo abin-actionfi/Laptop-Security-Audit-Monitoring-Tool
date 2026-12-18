@@ -2,7 +2,7 @@
 
 Operational procedures for the laptop fleet. Each section is a complete task. Follow the steps in order.
 
-For what the tool is and how it works, see `README.md`. For why it was built this way, see the design document.
+For what the tool is and how it works, see `README.md`.
 
 ---
 
@@ -48,7 +48,7 @@ Have these ready. You cannot finish provisioning without all of them.
 | `itadmin` password | You choose it. Must be at least 12 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
 | Monitoring server address | Whatever Prometheus runs on |
 | Google OAuth client ID and secret | The company Google Cloud project |
-| Employee's name and account name | ... |
+| Employee's name and account name | Provided when the laptop is assigned |
 
 Check that `config/harden.conf` in the repository has the real monitoring server address, not the `192.0.2.10` placeholder:
 
@@ -62,7 +62,7 @@ If it still says `192.0.2.10`, fix it and push before provisioning anything. A l
 
 ## 2. Install Ubuntu
 
-**Use the Ubuntu Desktop installer, not Server.**
+**Use the Ubuntu Desktop image, not Server.** `harden.sh` configures the screen lock through GNOME's dconf database, which Server does not have, and the audit's screen lock check will fail on a Server install.
 
 1. Boot the installer and choose a normal installation.
 2. **Tick "Encrypt the new Ubuntu installation for security".** This is the only chance. Disk encryption cannot be added afterwards without wiping the machine.
@@ -147,11 +147,7 @@ Expect: default incoming `deny` with one allow rule for port 9100; usbguard `act
 sudo ./install.sh
 ```
 
-Default schedule is Mondays at 15:00. To use a different time:
-
-```bash
-sudo ./install.sh 16:30
-```
+The schedule comes from `AUDIT_SCHEDULE` in `config/audit.conf` and applies to the whole fleet. To change it, see section 13.
 
 ### Verify
 
@@ -493,34 +489,42 @@ systemctl cat laptop-audit.service
 
 The audit itself also reports this. Its `SCHEDULED TASKS` section counts cron entries, system timers and per-user timers, and raises a CRIT for any that run from a temp folder.
 
-### 13.2 Change the time
+### 13.2 Change the schedule
 
-The schedule is set by `install.sh`.
-
-For a different time on the same day:
+One setting, one file. Edit `AUDIT_SCHEDULE` in `config/audit.conf`:
 
 ```bash
-sudo ./install.sh 09:30
+AUDIT_SCHEDULE="Mon *-*-* 15:00:00"
 ```
 
-For a different day or frequency, edit the `OnCalendar=` line in `install.sh`, push, then redeploy to each laptop as in section 10. Examples:
+It takes systemd calendar syntax, so day, time and frequency all live in that one string:
 
-| Schedule | `OnCalendar=` |
+| Schedule | `AUDIT_SCHEDULE` |
 |---|---|
 | Mondays at 15:00 | `Mon *-*-* 15:00:00` |
 | Every weekday at 09:00 | `Mon..Fri *-*-* 09:00:00` |
 | Every day at 02:00 | `*-*-* 02:00:00` |
+| Twice a week | `Mon,Thu *-*-* 15:00:00` |
 
-Then:
+Check an expression before committing it:
 
 ```bash
-sudo systemctl restart laptop-audit.timer
-systemctl list-timers laptop-audit.timer
+systemd-analyze calendar 'Mon..Fri *-*-* 09:00:00'
 ```
 
-### 13.3 If you edited a unit file directly
+That prints the next elapse, or an error if the syntax is wrong. `install.sh` runs the same check and refuses to install an expression systemd can't parse, so a typo can never produce a timer that silently never fires.
 
-`install.sh` writes `/etc/systemd/system/laptop-audit.timer` and overwrites it on every redeploy, so edits made there are lost at the next `install.sh` run. Change `install.sh` and redeploy instead.
+Push the change, then redeploy to each laptop as in section 10:
+
+```bash
+sudo ./install.sh
+```
+
+`install.sh` takes no arguments and rewrites the timer from the config every time, so every laptop ends up on the same schedule.
+
+### 13.3 Changing a timer on one laptop only
+
+`install.sh` writes `/etc/systemd/system/laptop-audit.timer` and overwrites it on every redeploy, so edits made there are lost at the next `install.sh` run. For a fleet-wide change use 13.2.
 
 If you do edit a unit file on a laptop, systemd will not notice until told:
 
