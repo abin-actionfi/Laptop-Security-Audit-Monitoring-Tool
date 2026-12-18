@@ -63,7 +63,7 @@ check_pending_reboot
 
 print_summary
 
-write_metrics "$METRICS_FILE" "$(basename "$REPORT_FILE")"
+write_metrics "$METRICS_FILE"
 
 echo ""
 echo "Audit Completed!"

@@ -5,29 +5,31 @@ WARN_COUNT=0
 CRIT_COUNT=0
 RECOMMENDATIONS=()
 CRITICALS=()
+WARNINGS=()
 
 ALERT_LOG="$PROJECT_DIR/logs/alerts.log"
 
 log_ok() {
-	echo "[OK]    $1"
-	OK_COUNT=$((OK_COUNT+1))
+    echo "[OK]    $1"
+    OK_COUNT=$((OK_COUNT+1))
 }
 
 log_warn() {
-	echo "[WARN]  $1"
-	WARN_COUNT=$((WARN_COUNT+1))
-	send_alert "WARN" "$1"
+    echo "[WARN]  $1"
+    WARN_COUNT=$((WARN_COUNT+1))
+    WARNINGS+=("$1")
+    send_alert "WARN" "$1"
 }
 
 log_crit() {
-	echo "[CRIT]  $1"
-	CRIT_COUNT=$((CRIT_COUNT+1))
-	CRITICALS+=("$1")
-	send_alert "CRIT" "$1"
+    echo "[CRIT]  $1"
+    CRIT_COUNT=$((CRIT_COUNT+1))
+    CRITICALS+=("$1")
+    send_alert "CRIT" "$1"
 }
 
 log_info() {
-	echo "[INFO]  $1"
+    echo "[INFO]  $1"
 }
 
 section() {
@@ -45,11 +47,12 @@ print_summary() {
     echo "WARNINGS:  $WARN_COUNT"
     echo "CRITICAL:  $CRIT_COUNT"
 
+    local item rec
     if [ "${#CRITICALS[@]}" -gt 0 ]; then
-	section "CRITICAL FINDINGS"
-	for item in "${CRITICALS[@]}"; do
-	   echo "- $item"
-	done
+        section "CRITICAL FINDINGS"
+        for item in "${CRITICALS[@]}"; do
+            echo "- $item"
+        done
     fi
 
     if [ "${#RECOMMENDATIONS[@]}" -gt 0 ]; then
@@ -79,9 +82,7 @@ require_root() {
 
 write_metrics() {
     local file="$1"
-    local report_name="$2"
-    local os_name host
-    os_name="$(. /etc/os-release && echo "$PRETTY_NAME")"
+    local host msg
     host="$(hostname)"
 
     [ -d "$(dirname "$file")" ] || return 0
@@ -95,8 +96,14 @@ write_metrics() {
         for msg in "${CRITICALS[@]}"; do
             msg="${msg//\\/\\\\}"
             msg="${msg//\"/\\\"}"
-    echo "laptop_audit_finding{level=\"CRIT\",host=\"$host\",message=\"$msg\"} 1"
-    done
+            echo "laptop_audit_finding{level=\"CRIT\",host=\"$host\",message=\"$msg\"} 1"
+        done
+
+        for msg in "${WARNINGS[@]}"; do
+            msg="${msg//\\/\\\\}"
+            msg="${msg//\"/\\\"}"
+            echo "laptop_audit_finding{level=\"WARN\",host=\"$host\",message=\"$msg\"} 1"
+        done
     } > "$file.tmp"
 
     chmod 644 "$file.tmp"

@@ -59,6 +59,12 @@ validate_admin_password() {
         problems+=("no special character")
     fi
 
+    # pwquality rejects this too, so catch it here rather than let chpasswd
+    # print BAD PASSWORD after we have said the password is fine.
+    if [[ "${ADMIN_PASSWORD,,}" == *"${ADMIN_ACCOUNT,,}"* ]]; then
+        problems+=("contains the account name \"$ADMIN_ACCOUNT\"")
+    fi
+
     if [ "${#problems[@]}" -gt 0 ]; then
         log_info "accounts: --admin-password does not meet the policy in $CONFIG_FILE"
         for problem in "${problems[@]}"; do

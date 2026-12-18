@@ -94,12 +94,13 @@ The hostname must be the asset ID. The `lsblk` output must show a `crypt` line. 
 ### 3.1 Clone the repository
 
 ```bash
-cd /root
+sudo mkdir -p /opt/provisioning
+cd /opt/provisioning
 sudo git clone https://github.com/abin-actionfi/Laptop-Security-Audit-Monitoring-Tool.git
 cd Laptop-Security-Audit-Monitoring-Tool
 ```
 
-Clone into `/root`, not the employee's home directory. It gets deleted in step 7.
+Clone into `/opt/provisioning`, not `/root` and not the employee's home directory. `/root` is readable only by root, and step 5 runs as the employee. The whole folder is deleted in step 7.
 
 ### 3.2 Dry run first
 
@@ -175,7 +176,7 @@ Log out of `admin` and log in as the employee, at the desktop. This will open a 
 ### 5.2 Run the script
 
 ```bash
-cd /root/Laptop-Security-Audit-Monitoring-Tool
+cd /opt/provisioning/Laptop-Security-Audit-Monitoring-Tool
 ./setup-cloud.sh \
   --client-id 'YOUR_CLIENT_ID' \
   --client-secret 'YOUR_CLIENT_SECRET' \
@@ -255,7 +256,7 @@ The laptop appears on the Fleet Overview dashboard within a minute.
 ### 7.1 Delete the clone
 
 ```bash
-sudo rm -rf /root/Laptop-Security-Audit-Monitoring-Tool
+sudo rm -rf /opt/provisioning
 ```
 
 This is deliberate. `harden.sh` must not stay on a laptop in the field. The audit lives in `/opt/laptop-audit` and does not need it.
@@ -368,11 +369,12 @@ If you cannot explain a change, do not rebaseline. Treat it as a possible compro
 ## 10. Update the audit on a laptop
 
 ```bash
-cd /root
+sudo mkdir -p /opt/provisioning
+cd /opt/provisioning
 sudo git clone https://github.com/abin-actionfi/Laptop-Security-Audit-Monitoring-Tool.git
 cd Laptop-Security-Audit-Monitoring-Tool
 sudo ./install.sh
-sudo rm -rf /root/Laptop-Security-Audit-Monitoring-Tool
+sudo rm -rf /opt/provisioning
 sudo /opt/laptop-audit/audit.sh | grep -A4 'AUDIT SUMMARY'
 ```
 
@@ -399,7 +401,8 @@ Edit `config/harden.conf`, commit and push.
 On each laptop:
 
 ```bash
-cd /root
+sudo mkdir -p /opt/provisioning
+cd /opt/provisioning
 sudo git clone https://github.com/abin-actionfi/Laptop-Security-Audit-Monitoring-Tool.git
 cd Laptop-Security-Audit-Monitoring-Tool
 sudo ./harden.sh
@@ -410,7 +413,7 @@ Read the dry run. Then, listing every account that legitimately holds sudo on th
 ```bash
 sudo ./harden.sh --apply --keep-sudo developer
 sudo ./install.sh
-sudo rm -rf /root/Laptop-Security-Audit-Monitoring-Tool
+sudo rm -rf /opt/provisioning
 ```
 
 **If you omit a `--keep-sudo` for an account that currently has it, that account loses sudo.** The script logs a critical line when this happens to an account it previously approved. Check `/etc/laptop-audit/approved-admins` first:

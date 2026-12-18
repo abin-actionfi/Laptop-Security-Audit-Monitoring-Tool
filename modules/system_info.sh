@@ -154,35 +154,35 @@ check_ports() {
     if [ "$WARN_COUNT" -eq "$before" ]; then
         log_ok "No unexpected ports are listening on all network interfaces"
     else
-        recommend "Review open ports and disable unneeded services (e.g. avahi-daemon)"
+        recommend "Review open ports and close any that are not needed"
     fi
 }
 
 check_system() {
- echo "===== SYSTEM INFORMATION ====="
+    echo "===== SYSTEM INFORMATION ====="
 
- echo ""
- echo "OS INFORMATION"
+    echo ""
+    echo "OS INFORMATION"
 
- . /etc/os-release && echo "$PRETTY_NAME"
+    . /etc/os-release && echo "$PRETTY_NAME"
 
- echo ""
- echo "CPU INFORMATION"
+    echo ""
+    echo "CPU INFORMATION"
 
- lscpu | grep -E "^(Model name|CPU\(s\)|Architecture):"
+    lscpu | grep -E "^(Model name|CPU\(s\)|Architecture):"
 
- echo ""
- echo "MEMORY INFORMATION"
+    echo ""
+    echo "MEMORY INFORMATION"
 
- free -h
+    free -h
 
- echo ""
- echo "DISK INFORMATION"
+    echo ""
+    echo "DISK INFORMATION"
 
- df -h "$DISK_MOUNT"
+    df -h "$DISK_MOUNT"
 
- echo ""
- echo "INSTALLED PACKAGES"
+    echo ""
+    echo "INSTALLED PACKAGES"
 
- echo "$(dpkg-query -f '.\n' -W | wc -l) packages installed"
+    echo "$(dpkg-query -f '.\n' -W | wc -l) packages installed"
 }

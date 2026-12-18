@@ -186,7 +186,7 @@ Read by `harden.sh` when applying settings **and** by `audit.sh` when verifying 
 | `baseline/integrity.sha256` | Reference hashes. Created on first run. | Never deleted |
 | `laptop_audit.prom` | Metrics for Prometheus | Rewritten each run |
 
-The metrics file holds the three counts, the time of the last run, and one `laptop_audit_finding` line per critical finding carrying the hostname and the message. It's written to a temporary file and renamed, so node_exporter never reads a half-written file.
+The metrics file holds the three counts, the time of the last run, and one `laptop_audit_finding` line per warning and critical finding, each carrying the level, the hostname and the message. That is how IT reads a laptop's findings from the dashboard without touching the machine. It's written to a temporary file and renamed, so node_exporter never reads a half-written file.
 
 `harden.sh` also writes `/etc/laptop-audit/approved-admins`, the record of which accounts were deliberately left with sudo. The audit reads it.
 
