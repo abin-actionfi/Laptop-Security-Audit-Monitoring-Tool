@@ -706,6 +706,10 @@ rclone about gdrive:
 
 An authentication error means the employee needs to sign in again. Re-run section 5.2 without `--redirect-folders`, since the folders are already pointed at the Drive.
 
+The audit raises a CRIT when no mount is present, so this normally surfaces on the dashboard rather than as a complaint. It raises a WARN when the mount is up but a redirected folder points somewhere else — that means work saved there is staying on the laptop. Fix it by re-running section 5.2 with `--redirect-folders`.
+
+The audit cannot tell a working mount from one whose token has expired: both look mounted. `rclone about gdrive:` is the check for that.
+
 ## Nobody can log in as itadmin
 
 There is no recovery path from inside the running system. Boot from a live USB, mount the encrypted disk with its passphrase, and reset the password in the mounted filesystem.

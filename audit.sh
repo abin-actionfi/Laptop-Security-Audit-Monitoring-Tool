@@ -58,6 +58,7 @@ check_usb_policy
 check_screen_lock
 check_password_policy
 check_disk_encryption
+check_cloud_mount
 check_pending_reboot
 
 print_summary

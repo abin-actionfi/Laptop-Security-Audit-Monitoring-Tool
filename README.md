@@ -72,7 +72,7 @@ Each check gives one verdict: `[OK]` passed, `[WARN]` worth reviewing, `[CRIT]` 
 
 ### Hardening verification
 
-These confirm that what `harden.sh` applied is still in place.
+These confirm that what provisioning applied is still in place.
 
 | Check | Verdicts |
 |---|---|
@@ -81,6 +81,7 @@ These confirm that what `harden.sh` applied is still in place.
 | Screen lock idle delay, lock enabled, settings locked against user changes, dconf database current | OK / CRIT |
 | Password policy present in PAM and matching the configured length and character rules | OK / CRIT |
 | Root filesystem sits on an encrypted volume | OK / CRIT |
+| Cloud mount present, and the redirected user folders still point into it | OK / WARN / CRIT |
 
 ### Suspicious activity and integrity
 
@@ -138,6 +139,7 @@ Two files, both loaded with `source`, so both must be valid Bash. Both are insta
 | `DISK_MOUNT` | `/` |
 | `REPORT_KEEP_DAYS` | `30` |
 | `AUDIT_SCHEDULE` | `Mon *-*-* 15:00:00` — when the timer runs, systemd calendar syntax |
+| `CLOUD_MOUNT_EXPECTED` | `1` — set to `0` on a laptop with no Drive mount |
 | `INTEGRITY_FILES` | passwd, shadow, sudoers, hosts, crontab |
 | `ALLOWED_PUBLIC_PORTS` | `9100` — node_exporter has to be reachable |
 | `ALLOWED_PUBLIC_PROCESSES` | `firefox` — its ports change every run, so they can't be listed by number |
@@ -227,7 +229,7 @@ laptop-security-audit/
 │   ├── system_info.sh          resources, firewall, SSH, updates, open ports
 │   ├── suspicious_activity.sh  permissions, processes, scheduled tasks
 │   ├── integrity.sh            hash baseline and comparison
-│   └── hardening.sh            verification of what harden.sh applied
+│   └── hardening.sh            verification of what provisioning applied
 ├── dashboards/                 Grafana dashboard JSON
 ├── monitoring-prometheus.yml.example
 ├── baseline/  logs/  reports/  generated at runtime, git-ignored

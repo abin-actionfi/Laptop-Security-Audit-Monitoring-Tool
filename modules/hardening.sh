@@ -200,7 +200,7 @@ check_password_policy() {
     for pair in "${checks[@]}"; do
         key="${pair%%:*}"
         expected="${pair##*:}"
-        value=$(grep -E "^[[:space:]]*$key[[:space:]]*=" "$conf" | tail -1 | cut -d= -f2 | tr -d '[:space:]')
+        value=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$conf" | tail -1 | cut -d= -f2 | tr -d '[:space:]')
 
         if [ "$value" != "$expected" ]; then
             log_crit "Password policy $key is ${value:-unset}, expected $expected"
@@ -256,4 +256,57 @@ check_pending_reboot() {
     fi
 
     recommend "Reboot to finish applying updates: reboot"
+}
+
+check_cloud_mount() {
+    section "CLOUD STORAGE"
+
+    if [ "$CLOUD_MOUNT_EXPECTED" -ne 1 ]; then
+        log_ok "No cloud mount expected on this laptop"
+        return
+    fi
+
+    local -a mounts=() owners=()
+    local mp fstype opts uid owner found=0
+
+    while read -r _ mp fstype opts _; do
+        [ "$fstype" = "fuse.rclone" ] || continue
+        mounts+=("$mp")
+        uid="${opts##*user_id=}"
+        uid="${uid%%,*}"
+        owners+=("$uid")
+        found=1
+    done < /proc/mounts
+
+    if [ "$found" -eq 0 ]; then
+        log_crit "No cloud mount is present, files saved to the redirected folders are not syncing"
+        recommend "Start the mount as the employee: systemctl --user status rclone-mount"
+        return
+    fi
+
+    local i key target matched home dirs_file
+    for i in "${!mounts[@]}"; do
+        mp="${mounts[$i]}"
+        uid="${owners[$i]}"
+        owner=$(getent passwd "$uid" | cut -d: -f1)
+        home=$(getent passwd "$uid" | cut -d: -f6)
+
+        log_ok "Cloud mount present: $mp (${owner:-uid $uid})"
+
+        dirs_file="$home/.config/user-dirs.dirs"
+        [ -f "$dirs_file" ] || continue
+
+        for key in DOCUMENTS DOWNLOAD PICTURES; do
+            target=$(grep -E "^XDG_${key}_DIR=" "$dirs_file" 2>/dev/null | tail -1 | cut -d'"' -f2)
+            [ -z "$target" ] && continue
+            target="${target/\$HOME/$home}"
+
+            matched=0
+            case "$target" in "$mp"|"$mp"/*) matched=1 ;; esac
+
+            if [ "$matched" -eq 0 ]; then
+                log_warn "${owner:-uid $uid}: XDG_${key}_DIR is outside the cloud mount: $target"
+            fi
+        done
+    done
 }
