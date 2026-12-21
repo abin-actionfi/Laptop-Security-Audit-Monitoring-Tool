@@ -20,8 +20,11 @@ KEEP_SUDO=()
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--apply) APPLY=1 ;;
-		--admin-password) ADMIN_PASSWORD="${2:-}"; shift ;;
 		--keep-sudo) KEEP_SUDO+=("${2:-}"); shift ;;
+		--admin-password)
+			echo "ERROR: --admin-password has been removed so the password never lands in shell history." >&2
+			echo "       harden.sh now asks for it when it needs one." >&2
+			exit 1 ;;
 		*) echo "ERROR: unknown option: $1" >&2; exit 1 ;;
 	esac
 	shift
@@ -32,6 +35,32 @@ if [ "$APPLY" -eq 1 ]; then
 else
     log_info "mode: dry run"
 fi
+
+ask_admin_password() {
+    [ "$APPLY" -eq 1 ] || return 0
+
+    if id "$ADMIN_ACCOUNT" >/dev/null 2>&1 \
+        && [ "$(passwd -S "$ADMIN_ACCOUNT" | cut -d' ' -f2)" = "P" ]; then
+        log_info "accounts: $ADMIN_ACCOUNT already has a password, not asking for one"
+        return 0
+    fi
+
+    if [ ! -t 0 ]; then
+        log_info "accounts: $ADMIN_ACCOUNT needs a password and there is no terminal to ask for it"
+        log_info "accounts: nothing was changed"
+        exit 1
+    fi
+
+    local confirm
+    read -rsp "Password for $ADMIN_ACCOUNT: " ADMIN_PASSWORD; echo >&2
+    read -rsp "Same password again: " confirm; echo >&2
+
+    if [ "$ADMIN_PASSWORD" != "$confirm" ]; then
+        log_info "accounts: the two passwords do not match"
+        log_info "accounts: nothing was changed"
+        exit 1
+    fi
+}
 
 validate_admin_password() {
     [ -z "$ADMIN_PASSWORD" ] && return 0
@@ -66,7 +95,7 @@ validate_admin_password() {
     fi
 
     if [ "${#problems[@]}" -gt 0 ]; then
-        log_info "accounts: --admin-password does not meet the policy in $CONFIG_FILE"
+        log_info "accounts: the admin password does not meet the policy in $CONFIG_FILE"
         for problem in "${problems[@]}"; do
             log_info "accounts:   - $problem"
         done
@@ -74,7 +103,7 @@ validate_admin_password() {
         exit 1
     fi
 
-    log_info "accounts: --admin-password meets the policy"
+    log_info "accounts: the admin password meets the policy"
 }
 
 harden_firewall() {
@@ -304,11 +333,12 @@ harden_admin() {
 
     if [ -n "$ADMIN_PASSWORD" ]; then
         echo "$ADMIN_ACCOUNT:$ADMIN_PASSWORD" | chpasswd
+        unset ADMIN_PASSWORD
     fi
 
     if [ "$(passwd -S "$ADMIN_ACCOUNT" | cut -d' ' -f2)" != "P" ]; then
         log_info "accounts: $ADMIN_ACCOUNT has no usable password, nobody removed from sudo"
-        log_info "accounts: run again with --admin-password 'password'"
+        log_info "accounts: run harden.sh --apply again to set one"
         return 1
     fi
 
@@ -335,6 +365,7 @@ harden_admin() {
     log_info "accounts: recorded approved admins in $approved_file"
 }
 
+ask_admin_password
 validate_admin_password
 harden_firewall
 harden_usb

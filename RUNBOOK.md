@@ -119,15 +119,17 @@ If anything is wrong, fix `config/harden.conf` and run the dry run again.
 ### 3.3 Apply
 
 ```bash
-sudo ./harden.sh --apply --admin-password 'YourPasswordHere'
+sudo ./harden.sh --apply
 ```
 
-The password is checked against the policy before anything is applied. If it's rejected, nothing has changed — pick a stronger one and run again.
+It asks for the `admin` password twice, at a hidden prompt, so it never appears on screen or in shell history. The password is checked against the policy before anything is applied. If the two entries don't match, or it's rejected, nothing has changed — run it again.
+
+On a laptop where `admin` already has a password, it doesn't ask.
 
 **This removes sudo from every account except `admin`.** If this laptop genuinely needs a second administrator, add `--keep-sudo <username>` once per account, before running:
 
 ```bash
-sudo ./harden.sh --apply --admin-password 'YourPasswordHere' --keep-sudo developer
+sudo ./harden.sh --apply --keep-sudo developer
 ```
 
 ### 3.4 Verify

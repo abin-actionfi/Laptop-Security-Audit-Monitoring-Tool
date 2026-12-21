@@ -27,7 +27,7 @@ Step-by-step provisioning instructions are in the runbook. The short version:
 
 ```bash
 sudo ./harden.sh                                     # dry run — read the output first
-sudo ./harden.sh --apply --admin-password 'secret'
+sudo ./harden.sh --apply
 sudo ./install.sh
 # log out, log in as the employee
 ./setup-cloud.sh --client-id ... --client-secret ... --redirect-folders
