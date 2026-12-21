@@ -278,7 +278,7 @@ EOF
 }
 
 harden_updates() {
-	local conf="/etc/apt/apt.conf.d/20autoupgrades"
+	local conf="/etc/apt/apt.conf.d/20auto-upgrades"
 
 	if [ "$APPLY" -ne 1 ]; then
 		log_info "updates: WOULD make sure security updates install automatically every day"
@@ -286,7 +286,7 @@ harden_updates() {
 	fi
 
 	if ! dpkg -s unattended-upgrades >/dev/null 2>&1; then
-		if !apt-get install=y unattended-upgrades; then
+		if ! apt-get install -y unattended-upgrades; then
 			log_info "updates: failed to install unattended-upgrades"
 			return 1
 		fi
