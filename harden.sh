@@ -277,6 +277,88 @@ EOF
     log_info "passwords: minimum length and character requirements configured"
 }
 
+harden_updates() {
+	local conf="/etc/apt/apt.conf.d/20autoupgrades"
+
+	if [ "$APPLY" -ne 1 ]; then
+		log_info "updates: WOULD make sure security updates install automatically every day"
+		return 0
+	fi
+
+	if ! dpkg -s unattended-upgrades >/dev/null 2>&1; then
+		if !apt-get install=y unattended-upgrades; then
+			log_info "updates: failed to install unattended-upgrades"
+			return 1
+		fi
+	fi
+
+	printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > "$conf"
+	systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1
+
+	log_info "updates: security updates will install automatically every day"
+}
+
+harden_firmware() {
+    if [ "$APPLY" -ne 1 ]; then
+        log_info "firmware: WOULD check for firmware updates regularly (installing stays manual)"
+        return 0
+    fi
+
+    if ! command -v fwupdmgr >/dev/null 2>&1; then
+        if ! apt-get install -y fwupd; then
+            log_info "firmware: failed to install fwupd"
+            return 1
+        fi
+    fi
+
+    systemctl enable --now fwupd-refresh.timer >/dev/null 2>&1
+    log_info "firmware: firmware updates are checked regularly, installing stays manual"
+}
+
+harden_lockout() {
+    local configs="/usr/share/pam-configs"
+
+    if [ "$APPLY" -ne 1 ]; then
+        log_info "lockout: WOULD lock an account for $LOCKOUT_SECONDS seconds after $LOCKOUT_ATTEMPTS wrong passwords"
+        return 0
+    fi
+
+    if [ "$LOCKOUT_SECONDS" -le 0 ]; then
+        log_info "lockout: LOCKOUT_SECONDS must be above 0, or a locked admin account can never be unlocked"
+        return 1
+    fi
+
+    printf 'deny = %s\nunlock_time = %s\n' "$LOCKOUT_ATTEMPTS" "$LOCKOUT_SECONDS" > /etc/security/faillock.conf
+
+    cat > "$configs/faillock" <<'PAM'
+Name: Enable pam_faillock to deny access
+Default: yes
+Priority: 0
+Auth-Type: Primary
+Auth:
+	[default=die] pam_faillock.so authfail
+PAM
+
+    cat > "$configs/faillock_notify" <<'PAM'
+Name: Notify of failed login attempts and reset count upon success
+Default: yes
+Priority: 1024
+Auth-Type: Primary
+Auth:
+	requisite pam_faillock.so preauth
+Account-Type: Primary
+Account:
+	required pam_faillock.so
+PAM
+
+    if DEBIAN_FRONTEND=noninteractive pam-auth-update --enable faillock faillock_notify; then
+        log_info "lockout: accounts lock for $LOCKOUT_SECONDS seconds after $LOCKOUT_ATTEMPTS wrong passwords"
+    else
+        log_info "lockout: pam-auth-update failed, check /etc/pam.d/common-auth before logging out"
+        return 1
+    fi
+}
+
 harden_cloud_tools() {
     local pkg
     local missing=()
@@ -371,5 +453,8 @@ harden_firewall
 harden_usb
 harden_screenlock
 harden_passwords
+harden_updates
+harden_firmware
+#harden_lockout
 harden_cloud_tools
 harden_admin
