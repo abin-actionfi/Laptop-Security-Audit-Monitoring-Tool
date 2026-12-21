@@ -138,9 +138,11 @@ sudo ./harden.sh --apply --keep-sudo developer
 sudo ufw status verbose
 sudo systemctl is-active usbguard
 getent group sudo
+cat /etc/apt/apt.conf.d/20auto-upgrades
+systemctl is-enabled fwupd-refresh.timer
 ```
 
-Expect: default incoming `deny` with one allow rule for port 9100; usbguard `active`; the sudo group containing only `admin` plus anyone you passed with `--keep-sudo`.
+Expect: default incoming `deny` with one allow rule for port 9100; usbguard `active`; the sudo group containing only `admin` plus anyone you passed with `--keep-sudo`; both lines in `20auto-upgrades` ending in `"1"`; the firmware timer `enabled`.
 
 `admin` is hidden from the login screen, so the employee only sees their own profile. To log in as `admin` at the desktop, use **Not listed?** on the greeter.
 
@@ -716,6 +718,28 @@ An authentication error means the employee needs to sign in again. Re-run sectio
 The audit raises a CRIT when no mount is present, so this normally surfaces on the dashboard rather than as a complaint. It raises a WARN when the mount is up but a redirected folder points somewhere else — that means work saved there is staying on the laptop. Fix it by re-running section 5.2 with `--redirect-folders`.
 
 The audit cannot tell a working mount from one whose token has expired: both look mounted. `rclone about gdrive:` is the check for that.
+
+## An account is locked after wrong passwords
+
+Only applies once failed-login lockout is switched on — `harden_lockout` in the run list at the bottom of `harden.sh`, with the `#` removed. The limits are `LOCKOUT_ATTEMPTS` and `LOCKOUT_SECONDS` in `config/harden.conf`.
+
+A locked account unlocks by itself after `LOCKOUT_SECONDS`. To unlock it straight away, from an account with root:
+
+```bash
+sudo faillock --user <username>
+sudo faillock --user <username> --reset
+```
+
+The first command shows the failed attempts, which is worth reading before resetting — repeated failures on `admin` mean someone has been guessing.
+
+To switch lockout off again, both steps are needed. Removing only the profile from the login configuration is not enough, because Ubuntu puts it back on a later update while the files still exist:
+
+```bash
+sudo pam-auth-update --remove faillock faillock_notify
+sudo rm /usr/share/pam-configs/faillock /usr/share/pam-configs/faillock_notify
+```
+
+---
 
 ## Nobody can log in as admin
 

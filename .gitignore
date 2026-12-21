@@ -7,3 +7,6 @@ reports/*
 !baseline/.gitkeep
 !logs/.gitkeep
 !reports/.gitkeep
+
+# Editor swap files
+*.swp
