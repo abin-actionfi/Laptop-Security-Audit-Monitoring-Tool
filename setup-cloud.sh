@@ -127,30 +127,19 @@ if ! rclone lsf "$REMOTE:" >/dev/null 2>&1; then
 fi
 log_info "cloud: connected to the employee's folder"
 
-# --- 2. first sync of each folder ---
+# --- 2. the matching folders in Drive ---
 
 for folder in "${SYNC_FOLDERS[@]}"; do
 	mkdir -p "$HOME/$folder" "$STATE_DIR/$folder"
-
-	if compgen -G "$STATE_DIR/$folder/*.lst" >/dev/null; then
-		log_info "cloud: $folder already set up"
-		continue
-	fi
-
 	if ! rclone mkdir "$REMOTE:$folder"; then
 		log_info "cloud: cannot create $folder in Drive"
-		exit 1
-	fi
-
-	log_info "cloud: first sync of $folder"
-	if ! rclone bisync "$HOME/$folder" "$REMOTE:$folder" --resync \
-		--workdir "$STATE_DIR/$folder" "${BISYNC_FLAGS[@]}"; then
-		log_info "cloud: first sync of $folder failed"
 		exit 1
 	fi
 done
 
 # --- 3. the sync script the timer runs ---
+#     A folder whose last record lists no files gets --resync, because bisync
+#     refuses to run from an empty record. --resync only copies, never deletes.
 
 mkdir -p "$(dirname "$SYNC_SCRIPT")"
 {
@@ -162,7 +151,12 @@ mkdir -p "$(dirname "$SYNC_SCRIPT")"
 	cat <<'EOF'
 status=0
 for folder in "${FOLDERS[@]}"; do
-	if ! rclone bisync "$HOME/$folder" "$REMOTE:$folder" \
+	resync=()
+	record=("$STATE_DIR/$folder"/*.path1.lst)
+	if [ ! -f "${record[0]}" ] || ! grep -qv '^#' "${record[0]}"; then
+		resync=(--resync)
+	fi
+	if ! rclone bisync "$HOME/$folder" "$REMOTE:$folder" "${resync[@]}" \
 		--workdir "$STATE_DIR/$folder" "${FLAGS[@]}"; then
 		echo "cloud: $folder did not sync"
 		status=1
@@ -172,6 +166,13 @@ exit "$status"
 EOF
 } > "$SYNC_SCRIPT"
 chmod 755 "$SYNC_SCRIPT"
+
+systemctl --user stop "$NAME.timer" >/dev/null 2>&1
+log_info "cloud: first sync of ${SYNC_FOLDERS[*]}"
+if ! "$SYNC_SCRIPT"; then
+	log_info "cloud: first sync failed, see the lines above"
+	exit 1
+fi
 
 # --- 4. the timer ---
 
