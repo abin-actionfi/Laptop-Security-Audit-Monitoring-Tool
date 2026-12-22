@@ -360,29 +360,49 @@ PAM
 }
 
 harden_cloud_tools() {
-    local pkg
-    local missing=()
+    local have deb tmp url="https://downloads.rclone.org/$RCLONE_VERSION"
 
-    for pkg in "${CLOUD_PACKAGES[@]}"; do
-        dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
-    done
-
-    if [ "${#missing[@]}" -eq 0 ]; then
-        log_info "cloud: ${CLOUD_PACKAGES[*]} already installed"
+    have="$(rclone version 2>/dev/null | head -1)"
+    have="${have#rclone }"
+    have="${have%%-*}"
+    if [ -n "$have" ] && [ "$(printf '%s\n' "$RCLONE_VERSION" "$have" | sort -V | head -1)" = "$RCLONE_VERSION" ]; then
+        log_info "cloud: rclone $have already installed"
         return 0
     fi
 
     if [ "$APPLY" -ne 1 ]; then
-        log_info "cloud: WOULD install ${missing[*]}"
+        log_info "cloud: WOULD install rclone $RCLONE_VERSION from rclone.org"
         return 0
     fi
 
-    if apt-get install -y "${missing[@]}"; then
-        log_info "cloud: installed ${missing[*]}"
-    else
-        log_info "cloud: failed to install ${missing[*]}"
+    if ! command -v curl >/dev/null 2>&1 && ! apt-get install -y curl; then
+        log_info "cloud: failed to install curl, rclone not installed"
         return 1
     fi
+
+    deb="rclone-$RCLONE_VERSION-linux-$(dpkg --print-architecture).deb"
+    tmp="$(mktemp -d)"
+
+    if ! curl -fsSL -o "$tmp/$deb" "$url/$deb" || ! curl -fsSL -o "$tmp/SHA256SUMS" "$url/SHA256SUMS"; then
+        log_info "cloud: failed to download rclone $RCLONE_VERSION"
+        rm -rf "$tmp"
+        return 1
+    fi
+
+    if ! (cd "$tmp" && awk -v f="$deb" '$2 == f' SHA256SUMS | sha256sum -c --status -); then
+        log_info "cloud: the rclone download does not match its checksum, not installing it"
+        rm -rf "$tmp"
+        return 1
+    fi
+
+    if ! apt-get install -y "$tmp/$deb"; then
+        log_info "cloud: failed to install rclone $RCLONE_VERSION"
+        rm -rf "$tmp"
+        return 1
+    fi
+
+    rm -rf "$tmp"
+    log_info "cloud: installed rclone $RCLONE_VERSION"
 }
 
 harden_admin() {

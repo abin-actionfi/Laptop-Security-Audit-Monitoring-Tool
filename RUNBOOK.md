@@ -48,6 +48,7 @@ Have these ready. You cannot finish provisioning without all of them.
 | `admin` password | You choose it. Must be at least 12 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
 | Monitoring server address | Whatever Prometheus runs on |
 | Google OAuth client ID and secret | The company Google Cloud project |
+| Folder ID of the employee's folder | Their folder in the `Employees` shared drive: the part of its link after `folders/` |
 | Employee's name and account name | Provided when the laptop is assigned |
 
 Check that `config/harden.conf` in the repository has the real monitoring server address, not the `192.0.2.10` placeholder:
@@ -132,6 +133,8 @@ On a laptop where `admin` already has a password, it doesn't ask.
 sudo ./harden.sh --apply --keep-sudo developer
 ```
 
+Removing sudo takes effect at each account's next login. A session that was already open keeps sudo until it logs out.
+
 ### 3.4 Verify
 
 ```bash
@@ -181,36 +184,23 @@ Log out of `admin` and log in as the employee, at the desktop. This will open a 
 
 ```bash
 cd /opt/provisioning/Laptop-Security-Audit-Monitoring-Tool
-./setup-cloud.sh \
-  --client-id 'YOUR_CLIENT_ID' \
-  --client-secret 'YOUR_CLIENT_SECRET' \
-  --redirect-folders
+./setup-cloud.sh
 ```
 
-A browser window opens. The employee signs in with their work Google account and approves access.
+It asks for the client ID, the client secret (hidden as it is typed) and the folder ID, so none of them are saved in shell history. A browser window then opens. The employee signs in with their work Google account and approves access.
 
-If the laptop needs shared drives mounted alongside the personal drive, add one `--upstream` per drive:
-
-```bash
-./setup-cloud.sh \
-  --client-id 'YOUR_CLIENT_ID' \
-  --client-secret 'YOUR_CLIENT_SECRET' \
-  --upstream Work=gdrive: \
-  --upstream Engineering=engineering: \
-  --redirect-folders
-```
+The folders that sync, and how often, come from `config/cloud.conf`.
 
 ### 5.3 Verify
 
 ```bash
-mountpoint -q ~/Drive && echo mounted
-xdg-user-dir DOCUMENTS
-systemctl --user is-enabled rclone-mount.service
+systemctl --user list-timers cloud-sync.timer
+journalctl --user -u cloud-sync.service -n 20
 ```
 
-Expect `mounted`, a Documents path inside `~/Drive`, and `enabled` so the mount returns after a reboot.
+Expect a next run within 15 minutes, and no `ERROR` lines in the log.
 
-Open the Files application and confirm Documents, Downloads and Pictures point into the Drive folder. Save a test file and confirm it appears in Google Drive in a browser.
+Save a test file into Documents, wait for the next run, and confirm it appears in the employee's folder in Google Drive in a browser.
 
 ---
 
@@ -296,8 +286,8 @@ Record the laptop in the asset register: asset ID, employee, date provisioned, w
 
 ### 7.3 Tell the employee
 
-- Their files save to Google Drive automatically. Documents, Downloads and Pictures are the Drive.
-- USB storage devices will not work. Contact IT if they need one.
+- Documents and Pictures sync with their folder in Google Drive every 15 minutes while they are logged in. Deleting a file on the laptop deletes it in Drive too; it stays in Drive's trash for 30 days.
+- USB devices other than keyboards, mice, webcams and headsets will not work. Contact IT if they need one.
 - The screen locks after five minutes.
 - They cannot install software that needs administrator rights. Contact IT.
 
@@ -447,13 +437,13 @@ Only do this when there is a business reason, and record it.
 
 ### 12.1 Find the device
 
-Plug it in, then:
+The employee has no sudo, so log in as `admin`, or run `su - admin` in a terminal first. Plug the device in, then:
 
 ```bash
 sudo usbguard list-devices --blocked
 ```
 
-Note the device's `id` field, for example `0781:5567`.
+Each line starts with a number, the rule ID used in 12.2. Note the device's `id` field as well, for example `0781:5567`. No output means nothing plugged in is blocked.
 
 ### 12.2 Allow it permanently
 
@@ -597,13 +587,13 @@ Every laptop must return `1`.
 
 ### 15.1 Recover the data
 
-The employee's files are in Google Drive, not on the laptop. Confirm before wiping:
+The employee's synced folders are in their folder in the `Employees` shared drive. Files in a shared drive belong to the company, so nothing needs transferring. Before wiping, logged in as the employee, confirm the last sync succeeded:
 
 ```bash
-ls ~/Drive/Work
+journalctl --user -u cloud-sync.service -n 20
 ```
 
-Transfer ownership of their Drive folders in the Google Workspace admin console.
+Then remove the employee's access to their folder in Drive.
 
 ### 15.2 Remove it from monitoring
 
@@ -622,7 +612,7 @@ Reinstall from scratch before reissuing. Do not hand a hardened laptop to a new 
 
 ### If the laptop is lost or stolen
 
-1. Revoke the employee's Google account access immediately in the Workspace admin console. This kills the rclone mount's token.
+1. Revoke the employee's Google account access immediately in the Workspace admin console. This stops the laptop syncing.
 2. Remove the laptop from `prometheus.yml`.
 3. Record the asset ID and the date.
 
@@ -700,24 +690,33 @@ Two installations exist: the repository clone and `/opt/laptop-audit`. They have
 
 Only ever run `/opt/laptop-audit/audit.sh` on a provisioned laptop, and delete clones when you are done with them.
 
-## The employee cannot save files
+## Files are not syncing
+
+As the employee:
 
 ```bash
-systemctl --user status rclone-mount.service
-mountpoint ~/Drive
+systemctl --user status cloud-sync.service
+journalctl --user -u cloud-sync.service -n 40
 ```
 
-If the mount is down, the usual cause is an expired Google token:
+A folder that failed shows `did not sync` in the log, with rclone's `ERROR` lines above it.
+
+If the error is about signing in or a token, the employee signs in again:
 
 ```bash
-rclone about gdrive:
+rclone config reconnect employees:
 ```
 
-An authentication error means the employee needs to sign in again. Re-run section 5.2 without `--redirect-folders`, since the folders are already pointed at the Drive.
+If the error says to run `--resync`, delete that folder's sync record and run the sync once. It rebuilds the record by copying both ways and deletes nothing:
 
-The audit raises a CRIT when no mount is present, so this normally surfaces on the dashboard rather than as a complaint. It raises a WARN when the mount is up but a redirected folder points somewhere else — that means work saved there is staying on the laptop. Fix it by re-running section 5.2 with `--redirect-folders`.
+```bash
+rm ~/.local/state/cloud-sync/Documents/*.lst
+~/.local/bin/cloud-sync
+```
 
-The audit cannot tell a working mount from one whose token has expired: both look mounted. `rclone about gdrive:` is the check for that.
+Replace `Documents` with the folder named in the error.
+
+To remove cloud sync from a laptop, run `./setup-cloud.sh --remove` as the employee. It removes the timer, the sync records and the Drive connection, and leaves every file on the laptop and in Drive as it is.
 
 ## An account is locked after wrong passwords
 

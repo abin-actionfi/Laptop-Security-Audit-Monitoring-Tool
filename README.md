@@ -28,13 +28,13 @@ Run once, before the laptop is handed over. **It changes nothing unless you pass
 It sets eight things:
 
 - **Firewall** — blocks all incoming connections except from the monitoring server
-- **USB** — blocks USB storage devices; keyboards, mice, webcams and headsets still work
+- **USB** — blocks USB devices except keyboards, mice, webcams, headsets and Bluetooth
 - **Screen lock** — locks after 5 minutes idle, and the employee cannot turn it off
 - **Passwords** — minimum 12 characters with mixed character types
 - **Security updates** — installs them automatically every day
 - **Firmware updates** — checks for them regularly; installing stays manual
 - **Admin accounts** — creates a hidden `admin` account for IT and removes administrator rights from everyone else
-- **Cloud tools** — installs what `setup-cloud.sh` needs
+- **Cloud tools** — installs rclone, which `setup-cloud.sh` needs
 
 A failed-login lockout is built in but switched off until it is approved for rollout.
 
@@ -46,7 +46,9 @@ Copies the audit to `/opt/laptop-audit`, owned by root so the employee cannot al
 
 ## `setup-cloud.sh` — connects Google Drive
 
-Run by the employee, because only they can sign in to their own Google account. Mounts their Drive on the laptop and points Documents, Downloads and Pictures into it, so their work lives on Drive rather than on a laptop that can be lost.
+Run by the employee, because only they can sign in to their own Google account. Keeps chosen folders, such as Documents and Pictures, in two-way sync with the employee's own folder in the company's `Employees` shared drive, every 15 minutes. Their work stays on the laptop for offline use and is also held in Drive, owned by the company, so a lost laptop does not mean lost work.
+
+Files deleted on either side are deleted on the other, and stay in Drive's trash for 30 days.
 
 ## `audit.sh` — checks it stayed safe
 
@@ -60,7 +62,7 @@ It writes a full report to the laptop, and sends the counts and the text of ever
 
 ### What it checks
 
-**That the hardening is still in place** — firewall policy, USB blocking, screen lock, password rules, admin accounts, the hidden admin account, and whether the Drive mount is still working.
+**That the hardening is still in place** — firewall policy, USB blocking, screen lock, password rules, admin accounts, and the hidden admin account.
 
 **That the laptop itself is sound** — disk encryption, pending security updates, a reboot waiting after a kernel update, open network ports, and system resources.
 
@@ -94,12 +96,13 @@ Monitoring works by the server asking each laptop for its numbers, so a laptop h
 
 ## Configuration
 
-Two files, both commented, both installed root-owned so employees cannot edit them.
+Three files, all commented.
 
 - **`config/harden.conf`** — what gets enforced: firewall rules, allowed USB device types, screen lock delay, password rules, lockout limits, the admin account name
 - **`config/audit.conf`** — what the audit looks at: the schedule, which files to watch for changes, which open ports are expected
+- **`config/cloud.conf`** — which folders sync to Drive, and how often
 
-`install.sh` copies these from the repository every time it runs, so edit them here and redeploy. Editing them on a laptop directly does not survive.
+`install.sh` copies the first two to the laptop root-owned, so employees cannot edit them, and does so from the repository every time it runs, so edit them here and redeploy. Editing them on a laptop directly does not survive.
 
 One value must be set before the first laptop: `FIREWALL_ALLOW_RULES` in `config/harden.conf` ships with a placeholder address and has to be pointed at the real monitoring server.
 
@@ -112,7 +115,7 @@ harden.sh          applies the security settings
 install.sh         installs and schedules the audit
 audit.sh           the weekly check
 setup-cloud.sh     Google Drive setup
-config/            the two settings files
+config/            the settings files
 lib/  modules/     the audit's internals
 dashboards/        Grafana dashboards, importable as JSON
 ```
@@ -127,6 +130,7 @@ dashboards/        Grafana dashboards, importable as JSON
 - Findings are only as fresh as the last audit — weekly by default.
 - A laptop that is switched off disappears from the dashboard until it returns.
 - Ubuntu and Debian only.
+- Cloud sync only runs while the employee is logged in.
 
 ---
 
