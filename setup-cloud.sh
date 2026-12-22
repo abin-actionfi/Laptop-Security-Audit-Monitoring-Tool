@@ -3,180 +3,207 @@
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 source "$PROJECT_DIR/lib/common.sh"
+source "$PROJECT_DIR/config/cloud.conf"
 
 if [ "$EUID" -eq 0 ]; then
 	echo "ERROR: run this as the employee, not with sudo" >&2
 	exit 1
 fi
 
-CLIENT_ID=""
-CLIENT_SECRET=""
-REMOTE="gdrive"
-UPSTREAMS=()
-COMBINE="work"
-MOUNT_POINT="$HOME/Drive"
-SERVICE_NAME="rclone-mount"
-REDIRECT=0
-XDG_BASE=""
+REMOTE="employees"
+NAME="cloud-sync"
+SYNC_SCRIPT="$HOME/.local/bin/$NAME"
+STATE_DIR="$HOME/.local/state/$NAME"
+UNIT_DIR="$HOME/.config/systemd/user"
+MIN_RCLONE="1.66.0"
+
+BISYNC_FLAGS=(
+	--resilient --recover
+	--conflict-resolve newer
+	--max-lock 2m
+	--create-empty-src-dirs
+	--exclude "*.part" --exclude "*.crdownload"
+	--exclude "~\$*" --exclude ".~lock.*#"
+)
+
+REMOVE=0
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--client-id) CLIENT_ID="${2:-}"; shift ;;
-		--client-secret) CLIENT_SECRET="${2:-}"; shift ;;
-		--remote) REMOTE="${2:-}"; shift ;;
-		--upstream) UPSTREAMS+=("${2:-}"); shift ;;
-		--combine) COMBINE="${2:-}"; shift ;;
-		--mount-point) MOUNT_POINT="${2:-}"; shift ;;
-		--redirect-folders) REDIRECT=1 ;;
-		--xdg-base) XDG_BASE="${2:-}"; shift ;;
+		--remove) REMOVE=1 ;;
 		*) echo "ERROR: unknown option: $1" >&2; exit 1 ;;
 	esac
 	shift
 done
 
-if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ]; then
-	echo "ERROR: --client-id and --client-secret are required" >&2
-	exit 1
+# --- --remove: undo everything this script set up, keep all files ---
+
+if [ "$REMOVE" -eq 1 ]; then
+	systemctl --user disable --now "$NAME.timer" >/dev/null 2>&1
+	rm -f "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$NAME.service" "$SYNC_SCRIPT"
+	systemctl --user daemon-reload
+	rm -rf "$STATE_DIR"
+	if command -v rclone >/dev/null 2>&1 && rclone listremotes | grep -qx "$REMOTE:"; then
+		rclone config delete "$REMOTE"
+	fi
+	log_info "cloud: sync stopped and removed, files on the laptop and in Drive were not touched"
+	exit 0
 fi
+
+# --- checks ---
 
 if ! command -v rclone >/dev/null 2>&1; then
 	echo "ERROR: rclone is not installed, run harden.sh first" >&2
 	exit 1
 fi
 
-# --- 1. the Google Drive remote ---
-
-if rclone listremotes | grep -qx "$REMOTE:"; then
-	log_info "cloud: remote $REMOTE already exists, leaving it alone"
-else
-	log_info "cloud: creating remote $REMOTE, a browser will open for sign-in"
-
-	if ! rclone config create "$REMOTE" drive \
-		client_id="$CLIENT_ID" \
-		client_secret="$CLIENT_SECRET" \
-		scope=drive; then
-		log_info "cloud: failed to create the remote"
-		exit 1
-	fi
-fi
-
-if rclone about "$REMOTE": >/dev/null 2>&1; then
-	log_info "cloud: $REMOTE is connected"
-	rclone about "$REMOTE":
-else
-	log_info "cloud: $REMOTE is not working, check the sign-in"
+version="$(rclone version | head -1)"
+version="${version#rclone v}"
+version="${version%%-*}"
+if [ "$(printf '%s\n' "$MIN_RCLONE" "$version" | sort -V | head -1)" != "$MIN_RCLONE" ]; then
+	echo "ERROR: rclone $version is too old for bisync, $MIN_RCLONE or newer is needed" >&2
 	exit 1
 fi
 
-# --- 2. the combined view ---
-
-if [ "${#UPSTREAMS[@]}" -eq 0 ]; then
-	log_info "cloud: no --upstream given, mounting $REMOTE directly"
-else
-	for up in "${UPSTREAMS[@]}"; do
-		case "$up" in
-			*=*) ;;
-			*) echo "ERROR: --upstream must be NAME=remote:path, got: $up" >&2; exit 1 ;;
-		esac
-		case "${up%%=*}" in
-			*" "*) echo "ERROR: an upstream name cannot contain a space: $up" >&2; exit 1 ;;
-		esac
-	done
-
-	if rclone listremotes | grep -qx "$COMBINE:"; then
-		log_info "cloud: remote $COMBINE already exists, leaving it alone"
-	else
-		if ! rclone config create "$COMBINE" combine upstreams="${UPSTREAMS[*]}"; then
-			log_info "cloud: failed to create the combined remote"
-			exit 1
-		fi
-	fi
-
-	if rclone lsd "$COMBINE": >/dev/null 2>&1; then
-		log_info "cloud: $COMBINE is ready"
-		rclone lsd "$COMBINE":
-	else
-		log_info "cloud: $COMBINE is not working"
-		exit 1
-	fi
+if [ "${#SYNC_FOLDERS[@]}" -eq 0 ]; then
+	echo "ERROR: SYNC_FOLDERS in config/cloud.conf is empty" >&2
+	exit 1
 fi
 
-# --- 3. the mount service ---
+for folder in "${SYNC_FOLDERS[@]}"; do
+	case "$folder" in
+		""|.|..|*/*) echo "ERROR: not a folder name in your home folder: '$folder'" >&2; exit 1 ;;
+	esac
+done
 
-MOUNT_REMOTE="$REMOTE"
-[ "${#UPSTREAMS[@]}" -gt 0 ] && MOUNT_REMOTE="$COMBINE"
+if ! [[ "$SYNC_EVERY_MINUTES" =~ ^[0-9]+$ ]] || [ "$SYNC_EVERY_MINUTES" -lt 1 ] || [ "$SYNC_EVERY_MINUTES" -gt 59 ]; then
+	echo "ERROR: SYNC_EVERY_MINUTES in config/cloud.conf must be 1 to 59" >&2
+	exit 1
+fi
 
-mkdir -p "$MOUNT_POINT"
-mkdir -p "$HOME/.config/systemd/user"
+# --- 1. the connection to the employee's folder in Employees ---
 
-cat > "$HOME/.config/systemd/user/$SERVICE_NAME.service" <<EOF
+if rclone listremotes | grep -qx "$REMOTE:"; then
+	if ! rclone config show "$REMOTE" | grep -q '^root_folder_id = .'; then
+		echo "ERROR: $REMOTE exists but is not locked to one folder, remove it with --remove and run again" >&2
+		exit 1
+	fi
+	log_info "cloud: $REMOTE already exists, leaving it alone"
+else
+	if [ ! -t 0 ]; then
+		echo "ERROR: there is no terminal to ask for the client ID, secret and folder ID" >&2
+		exit 1
+	fi
+
+	read -rp "Client ID: " client_id
+	read -rsp "Client secret: " client_secret; echo >&2
+	read -rp "Folder ID of this employee's folder in Employees: " folder_id
+
+	if [ -z "$client_id" ] || [ -z "$client_secret" ]; then
+		echo "ERROR: the client ID and secret cannot be empty" >&2
+		exit 1
+	fi
+	if ! [[ "$folder_id" =~ ^[A-Za-z0-9_-]+$ ]]; then
+		echo "ERROR: that is not a folder ID, copy the part after folders/ in the folder's link" >&2
+		exit 1
+	fi
+
+	log_info "cloud: a browser will open, sign in with the employee's work account"
+	if ! rclone config create "$REMOTE" drive \
+		client_id="$client_id" \
+		client_secret="$client_secret" \
+		scope=drive \
+		root_folder_id="$folder_id" >/dev/null; then
+		unset client_secret
+		log_info "cloud: failed to create the connection"
+		exit 1
+	fi
+	unset client_secret
+fi
+
+if ! rclone lsf "$REMOTE:" >/dev/null 2>&1; then
+	log_info "cloud: cannot open the folder, check the sign-in and the folder ID"
+	exit 1
+fi
+log_info "cloud: connected to the employee's folder"
+
+# --- 2. first sync of each folder ---
+
+for folder in "${SYNC_FOLDERS[@]}"; do
+	mkdir -p "$HOME/$folder" "$STATE_DIR/$folder"
+
+	if compgen -G "$STATE_DIR/$folder/*.lst" >/dev/null; then
+		log_info "cloud: $folder already set up"
+		continue
+	fi
+
+	if ! rclone mkdir "$REMOTE:$folder"; then
+		log_info "cloud: cannot create $folder in Drive"
+		exit 1
+	fi
+
+	log_info "cloud: first sync of $folder"
+	if ! rclone bisync "$HOME/$folder" "$REMOTE:$folder" --resync \
+		--workdir "$STATE_DIR/$folder" "${BISYNC_FLAGS[@]}"; then
+		log_info "cloud: first sync of $folder failed"
+		exit 1
+	fi
+done
+
+# --- 3. the sync script the timer runs ---
+
+mkdir -p "$(dirname "$SYNC_SCRIPT")"
+{
+	echo '#!/bin/bash'
+	printf 'REMOTE=%q\n' "$REMOTE"
+	printf 'STATE_DIR=%q\n' "$STATE_DIR"
+	printf 'FOLDERS=(%s)\n' "$(printf '%q ' "${SYNC_FOLDERS[@]}")"
+	printf 'FLAGS=(%s)\n' "$(printf '%q ' "${BISYNC_FLAGS[@]}")"
+	cat <<'EOF'
+status=0
+for folder in "${FOLDERS[@]}"; do
+	if ! rclone bisync "$HOME/$folder" "$REMOTE:$folder" \
+		--workdir "$STATE_DIR/$folder" "${FLAGS[@]}"; then
+		echo "cloud: $folder did not sync"
+		status=1
+	fi
+done
+exit "$status"
+EOF
+} > "$SYNC_SCRIPT"
+chmod 755 "$SYNC_SCRIPT"
+
+# --- 4. the timer ---
+
+mkdir -p "$UNIT_DIR"
+
+cat > "$UNIT_DIR/$NAME.service" <<EOF
 [Unit]
-Description=rclone mount of $MOUNT_REMOTE
-AssertPathIsDirectory=$MOUNT_POINT
+Description=Sync folders with Google Drive
 
 [Service]
-Type=notify
-ExecStart=/usr/bin/rclone mount $MOUNT_REMOTE: $MOUNT_POINT --vfs-cache-mode full
-ExecStop=/bin/fusermount -u $MOUNT_POINT
-Restart=on-failure
-RestartSec=10
+Type=oneshot
+ExecStart=$SYNC_SCRIPT
+EOF
+
+cat > "$UNIT_DIR/$NAME.timer" <<EOF
+[Unit]
+Description=Sync folders with Google Drive every $SYNC_EVERY_MINUTES minutes
+
+[Timer]
+OnCalendar=*:0/$SYNC_EVERY_MINUTES
+Persistent=true
 
 [Install]
-WantedBy=default.target
+WantedBy=timers.target
 EOF
 
 systemctl --user daemon-reload
-systemctl --user enable "$SERVICE_NAME.service" >/dev/null 2>&1
-systemctl --user restart "$SERVICE_NAME.service"
+systemctl --user enable --now "$NAME.timer" >/dev/null 2>&1
 
-sleep 3
-
-if mountpoint -q "$MOUNT_POINT"; then
-	log_info "cloud: $MOUNT_REMOTE is mounted at $MOUNT_POINT and will start at login"
-	ls "$MOUNT_POINT"
+if systemctl --user is-active --quiet "$NAME.timer"; then
+	log_info "cloud: ${SYNC_FOLDERS[*]} sync every $SYNC_EVERY_MINUTES minutes"
 else
-	log_info "cloud: the mount did not come up, check: systemctl --user status $SERVICE_NAME"
+	log_info "cloud: the timer did not start, check: systemctl --user status $NAME.timer"
 	exit 1
 fi
-
-# --- 4. point the user folders at the mount ---
-
-if [ "$REDIRECT" -ne 1 ]; then
-	log_info "cloud: --redirect-folders not given, user folders unchanged"
-	exit 0
-fi
-
-[ -z "$XDG_BASE" ] && XDG_BASE="$MOUNT_POINT"
-
-XDG_DIRS=(
-	"DOCUMENTS:Documents"
-	"DOWNLOAD:Downloads"
-	"PICTURES:Pictures"
-)
-
-DIRS_FILE="$HOME/.config/user-dirs.dirs"
-touch "$DIRS_FILE"
-cp -p "$DIRS_FILE" "$DIRS_FILE.bak"
-
-for pair in "${XDG_DIRS[@]}"; do
-	name="${pair%%:*}"
-	folder="${pair##*:}"
-
-	if ! mkdir -p "$XDG_BASE/$folder"; then
-		log_info "cloud: cannot create $XDG_BASE/$folder, folders unchanged"
-		cp -p "$DIRS_FILE.bak" "$DIRS_FILE"
-		exit 1
-	fi
-
-	if grep -q "^XDG_${name}_DIR=" "$DIRS_FILE"; then
-		sed -i "s|^XDG_${name}_DIR=.*|XDG_${name}_DIR=\"$XDG_BASE/$folder\"|" "$DIRS_FILE"
-	else
-		echo "XDG_${name}_DIR=\"$XDG_BASE/$folder\"" >> "$DIRS_FILE"
-	fi
-
-	log_info "cloud: $name now points at $XDG_BASE/$folder"
-done
-
-printf 'enabled=False\n' > "$HOME/.config/user-dirs.conf"
-
-log_info "cloud: user folders redirected, log out and back in for the Files sidebar to update"
