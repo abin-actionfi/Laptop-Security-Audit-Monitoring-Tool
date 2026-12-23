@@ -1,0 +1,158 @@
+#!/bin/bash
+# Mounts a shared drive, or a folder shared with this account, under ~/Shared.
+# Access is decided in Google Drive: removing someone's access there stops
+# their mount working at once. Installed into ~/.local/bin by setup-cloud.sh.
+
+REMOTE="shared"
+SHARED_DIR="$HOME/Shared"
+CACHE_DIR="$HOME/.cache/cloud-mount"
+UNIT_DIR="$HOME/.config/systemd/user"
+CACHE_MAX_SIZE="10G"
+CACHE_MAX_AGE="1h"
+
+usage() {
+	cat >&2 <<'EOF'
+cloud-mount add NAME LINK [--edit]   mount a shared drive or folder at ~/Shared/NAME
+                                     read-only unless --edit is given
+cloud-mount remove NAME              unmount it and delete its cache
+cloud-mount list                     show what is mounted
+EOF
+	exit 1
+}
+
+if [ "$EUID" -eq 0 ]; then
+	echo "ERROR: run this as the employee, not with sudo" >&2
+	exit 1
+fi
+
+if ! systemctl --user show-environment >/dev/null 2>&1; then
+	echo "ERROR: cannot reach this user's systemd, run this from the employee's own desktop login, not through su or sudo" >&2
+	exit 1
+fi
+
+check_name() {
+	if ! [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]; then
+		echo "ERROR: NAME can only use letters, numbers, - and _: '$1'" >&2
+		exit 1
+	fi
+}
+
+unit_of() {
+	echo "cloud-mount-$1.service"
+}
+
+cmd_add() {
+	local name="$1" link="$2" edit=0 id source unit readonly_flag=" --read-only"
+	[ -n "$name" ] && [ -n "$link" ] || usage
+	[ "${3:-}" = "--edit" ] && edit=1
+	[ -n "${3:-}" ] && [ "$edit" -eq 0 ] && usage
+	check_name "$name"
+
+	if [[ "$link" =~ /folders/([A-Za-z0-9_-]+) ]] || [[ "$link" =~ [?\&]id=([A-Za-z0-9_-]+) ]]; then
+		id="${BASH_REMATCH[1]}"
+	elif [[ "$link" =~ ^[A-Za-z0-9_-]+$ ]]; then
+		id="$link"
+	else
+		echo "ERROR: not a Google Drive folder link: $link" >&2
+		exit 1
+	fi
+
+	if ! rclone listremotes | grep -qx "$REMOTE:"; then
+		echo "ERROR: cloud is not set up on this laptop, run setup-cloud.sh first" >&2
+		exit 1
+	fi
+
+	unit="$(unit_of "$name")"
+	if [ -f "$UNIT_DIR/$unit" ]; then
+		echo "ERROR: $name is already mounted, run: cloud-mount remove $name" >&2
+		exit 1
+	fi
+
+	if rclone lsf "$REMOTE,team_drive=$id:" --max-depth 1 >/dev/null 2>&1; then
+		source="$REMOTE,team_drive=$id:"
+	elif rclone lsf "$REMOTE,root_folder_id=$id:" --max-depth 1 >/dev/null 2>&1; then
+		source="$REMOTE,root_folder_id=$id:"
+	else
+		echo "ERROR: cannot open it. Check the link, and that this account has been given access in Drive" >&2
+		exit 1
+	fi
+
+	[ "$edit" -eq 1 ] && readonly_flag=""
+
+	mkdir -p "$SHARED_DIR/$name" "$CACHE_DIR/$name" "$UNIT_DIR"
+
+	cat > "$UNIT_DIR/$unit" <<EOF
+[Unit]
+Description=Google Drive at ~/Shared/$name
+
+[Service]
+Type=notify
+ExecStartPre=/bin/mkdir -p %h/Shared/$name
+ExecStart=$(command -v rclone) mount "$source" %h/Shared/$name --cache-dir %h/.cache/cloud-mount/$name --vfs-cache-mode full --vfs-cache-max-size $CACHE_MAX_SIZE --vfs-cache-max-age $CACHE_MAX_AGE$readonly_flag
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+EOF
+
+	systemctl --user daemon-reload
+	systemctl --user enable --now "$unit" >/dev/null 2>&1
+
+	if systemctl --user is-active --quiet "$unit"; then
+		if [ "$edit" -eq 1 ]; then
+			echo "cloud-mount: $name is mounted at ~/Shared/$name, changes save back to Drive"
+		else
+			echo "cloud-mount: $name is mounted at ~/Shared/$name, read-only"
+		fi
+	else
+		echo "ERROR: the mount did not start, check: systemctl --user status $unit" >&2
+		exit 1
+	fi
+}
+
+cmd_remove() {
+	local name="$1" unit
+	[ -n "$name" ] || usage
+	check_name "$name"
+	unit="$(unit_of "$name")"
+
+	if [ ! -f "$UNIT_DIR/$unit" ]; then
+		echo "ERROR: $name is not mounted" >&2
+		exit 1
+	fi
+
+	systemctl --user disable --now "$unit" >/dev/null 2>&1
+	rm -f "$UNIT_DIR/$unit"
+	systemctl --user daemon-reload
+	rm -rf "${CACHE_DIR:?}/$name"
+
+	if ! rmdir "$SHARED_DIR/$name" 2>/dev/null; then
+		echo "cloud-mount: ~/Shared/$name is not empty after unmounting, left as it is"
+	fi
+	rmdir "$SHARED_DIR" 2>/dev/null
+
+	echo "cloud-mount: $name removed"
+}
+
+cmd_list() {
+	local unit name mode state found=0
+	for unit in "$UNIT_DIR"/cloud-mount-*.service; do
+		[ -f "$unit" ] || continue
+		found=1
+		name="$(basename "$unit" .service)"
+		name="${name#cloud-mount-}"
+		mode="editable"
+		grep -q -- '--read-only' "$unit" && mode="read-only"
+		state="$(systemctl --user is-active "$(basename "$unit")")"
+		echo "$name  ~/Shared/$name  $mode  $state"
+	done
+	[ "$found" -eq 1 ] || echo "cloud-mount: nothing mounted"
+}
+
+case "${1:-}" in
+	add) shift; cmd_add "$@" ;;
+	remove) shift; cmd_remove "$@" ;;
+	list) cmd_list ;;
+	*) usage ;;
+esac

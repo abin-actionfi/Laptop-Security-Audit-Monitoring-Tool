@@ -25,18 +25,17 @@ The first three run once and are then deleted from the laptop. Only `audit.sh` s
 
 Run once, before the laptop is handed over. **It changes nothing unless you pass `--apply`** — by default it prints what it would do, so you can read it first. When it needs to set the `admin` password, it asks for it at a hidden prompt, so the password never appears on screen or in shell history.
 
-It sets eight things:
+IT sets 9 things:
 
 - **Firewall** — blocks all incoming connections except from the monitoring server
 - **USB** — blocks USB devices except keyboards, mice, webcams, headsets and Bluetooth
 - **Screen lock** — locks after 5 minutes idle, and the employee cannot turn it off
-- **Passwords** — minimum 12 characters with mixed character types
+- **Passwords** — minimum 8 characters with mixed character types
+- **Failed-login lockout** — locks an account for a while after too many wrong passwords
 - **Security updates** — installs them automatically every day
 - **Firmware updates** — checks for them regularly; installing stays manual
 - **Admin accounts** — creates a hidden `admin` account for IT and removes administrator rights from everyone else
 - **Cloud tools** — installs rclone, which `setup-cloud.sh` needs
-
-A failed-login lockout is built in but switched off until it is approved for rollout.
 
 Every setting comes from `config/harden.conf`, so changing policy across the fleet means editing one file.
 

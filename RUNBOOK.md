@@ -45,7 +45,7 @@ Have these ready. You cannot finish provisioning without all of them.
 |---|---|
 | Asset ID for this laptop | The sticker on the chassis |
 | Disk encryption passphrase | You choose it. Record it in the IT password manager before you type it. |
-| `admin` password | You choose it. Must be at least 12 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
+| `admin` password | You choose it. Must be at least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
 | Monitoring server address | Whatever Prometheus runs on |
 | Google OAuth client ID and secret | The company Google Cloud project |
 | Folder ID of the employee's folder | Their folder in the `Employees` shared drive: the part of its link after `folders/` |
@@ -720,7 +720,7 @@ To remove cloud sync from a laptop, run `./setup-cloud.sh --remove` as the emplo
 
 ## An account is locked after wrong passwords
 
-Only applies once failed-login lockout is switched on — `harden_lockout` in the run list at the bottom of `harden.sh`, with the `#` removed. The limits are `LOCKOUT_ATTEMPTS` and `LOCKOUT_SECONDS` in `config/harden.conf`.
+The limits are `LOCKOUT_ATTEMPTS` and `LOCKOUT_SECONDS` in `config/harden.conf`.
 
 A locked account unlocks by itself after `LOCKOUT_SECONDS`. To unlock it straight away, from an account with root:
 

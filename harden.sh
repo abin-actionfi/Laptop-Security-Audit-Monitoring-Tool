@@ -362,6 +362,15 @@ PAM
 harden_cloud_tools() {
     local have deb tmp url="https://downloads.rclone.org/$RCLONE_VERSION"
 
+    if ! dpkg -s fuse3 >/dev/null 2>&1; then
+        if [ "$APPLY" -ne 1 ]; then
+            log_info "cloud: WOULD install fuse3"
+        elif ! apt-get install -y fuse3; then
+            log_info "cloud: failed to install fuse3"
+            return 1
+        fi
+    fi
+
     have="$(rclone version 2>/dev/null | head -1)"
     have="${have#rclone }"
     have="${have%%-*}"
@@ -475,6 +484,6 @@ harden_screenlock
 harden_passwords
 harden_updates
 harden_firmware
-#harden_lockout
+harden_lockout
 harden_cloud_tools
 harden_admin

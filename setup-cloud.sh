@@ -10,7 +10,14 @@ if [ "$EUID" -eq 0 ]; then
 	exit 1
 fi
 
+if ! systemctl --user show-environment >/dev/null 2>&1; then
+	echo "ERROR: cannot reach this user's systemd, run this from the employee's own desktop login, not through su or sudo" >&2
+	exit 1
+fi
+
 REMOTE="employees"
+SHARED_REMOTE="shared"
+MOUNT_CMD="$HOME/.local/bin/cloud-mount"
 NAME="cloud-sync"
 SYNC_SCRIPT="$HOME/.local/bin/$NAME"
 STATE_DIR="$HOME/.local/state/$NAME"
@@ -42,12 +49,20 @@ done
 # --- --remove: undo everything this script set up, keep all files ---
 
 if [ "$REMOVE" -eq 1 ]; then
+	for unit in "$UNIT_DIR"/cloud-mount-*.service; do
+		[ -f "$unit" ] || continue
+		mount_name="$(basename "$unit" .service)"
+		"$PROJECT_DIR/cloud-mount" remove "${mount_name#cloud-mount-}"
+	done
+	rm -f "$MOUNT_CMD"
 	systemctl --user disable --now "$NAME.timer" >/dev/null 2>&1
 	rm -f "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$NAME.service" "$SYNC_SCRIPT"
 	systemctl --user daemon-reload
 	rm -rf "$STATE_DIR"
-	if command -v rclone >/dev/null 2>&1 && rclone listremotes | grep -qx "$REMOTE:"; then
-		rclone config delete "$REMOTE"
+	if command -v rclone >/dev/null 2>&1; then
+		for remote in "$REMOTE" "$SHARED_REMOTE"; do
+			rclone listremotes | grep -qx "$remote:" && rclone config delete "$remote"
+		done
 	fi
 	log_info "cloud: sync stopped and removed, files on the laptop and in Drive were not touched"
 	exit 0
@@ -75,7 +90,7 @@ fi
 
 for folder in "${SYNC_FOLDERS[@]}"; do
 	case "$folder" in
-		""|.|..|*/*) echo "ERROR: not a folder name in your home folder: '$folder'" >&2; exit 1 ;;
+		""|.*|*/*) echo "ERROR: not a folder name in your home folder: '$folder'" >&2; exit 1 ;;
 	esac
 done
 
@@ -125,10 +140,31 @@ else
 fi
 
 if ! rclone lsf "$REMOTE:" >/dev/null 2>&1; then
-	log_info "cloud: cannot open the folder, check the sign-in and the folder ID"
+	log_info "cloud: cannot open the folder. If the sign-in was interrupted or the folder ID is wrong, run ./setup-cloud.sh --remove and run it again"
 	exit 1
 fi
 log_info "cloud: connected to the employee's folder"
+
+# --- the connection cloud-mount uses for shared drives: the same sign-in,
+#     not locked to one folder ---
+
+if ! rclone listremotes | grep -qx "$SHARED_REMOTE:"; then
+	conf="$(rclone config show "$REMOTE")"
+	if ! rclone config create "$SHARED_REMOTE" drive \
+		client_id="$(sed -n 's/^client_id = //p' <<< "$conf")" \
+		client_secret="$(sed -n 's/^client_secret = //p' <<< "$conf")" \
+		token="$(sed -n 's/^token = //p' <<< "$conf")" \
+		scope=drive --non-interactive >/dev/null; then
+		unset conf
+		log_info "cloud: failed to create the connection for shared drives"
+		exit 1
+	fi
+	unset conf
+fi
+
+mkdir -p "$(dirname "$MOUNT_CMD")"
+cp "$PROJECT_DIR/cloud-mount" "$MOUNT_CMD"
+chmod 755 "$MOUNT_CMD"
 
 # --- 2. the matching folders in Drive ---
 
@@ -207,6 +243,7 @@ systemctl --user enable --now "$NAME.timer" >/dev/null 2>&1
 
 if systemctl --user is-active --quiet "$NAME.timer"; then
 	log_info "cloud: ${SYNC_FOLDERS[*]} sync every $SYNC_EVERY_MINUTES minutes"
+	log_info "cloud: cloud-mount is installed for shared drives, it works after the next login"
 else
 	log_info "cloud: the timer did not start, check: systemctl --user status $NAME.timer"
 	exit 1
