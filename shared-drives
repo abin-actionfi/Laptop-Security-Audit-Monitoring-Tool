@@ -1,0 +1,117 @@
+#!/bin/bash
+# The Shared Drives app: add and remove Google shared drives in ~/Shared
+# without a terminal. A front end for cloud-mount, installed by setup-cloud.sh.
+
+CLOUD_MOUNT="$HOME/.local/bin/cloud-mount"
+TITLE="Shared Drives"
+
+# Runs a command behind a "please wait" bar. Its output goes to $OUT,
+# its error message to $ERR, and its exit code is returned
+OUT="$(mktemp)"
+ERR="$(mktemp)"
+RC="$(mktemp)"
+trap 'rm -f "$OUT" "$ERR" "$RC"' EXIT
+
+run_waiting() {
+	local text="$1"
+	shift
+	( "$@" >"$OUT" 2>"$ERR"; echo $? >"$RC" ) |
+		zenity --progress --pulsate --auto-close --no-cancel --title "$TITLE" --text "$text"
+	return "$(cat "$RC")"
+}
+
+show_error() {
+	local msg
+	msg="$(sed -n 's/^ERROR: //p' "$ERR" | head -1)"
+	msg="${msg:-$1}"
+	zenity --error --title "$TITLE" --text "${msg^}"
+}
+
+add_drive() {
+	local form link edit name
+
+	form="$(zenity --forms --title "$TITLE" --text "Paste the link you were sent" \
+		--add-entry "Drive link" \
+		--add-combo "Allow edits" --combo-values "No|Yes" \
+		--separator $'\t')" || return
+	link="${form%%$'\t'*}"
+	edit="${form#*$'\t'}"
+	[ -n "$link" ] || return
+
+	if ! run_waiting "Checking the link..." "$CLOUD_MOUNT" lookup "$link"; then
+		show_error "The link could not be opened."
+		return
+	fi
+
+	name="$(cat "$OUT")"
+	if [ -z "$name" ]; then
+		name="$(zenity --entry --title "$TITLE" \
+			--text "What should this folder be called in Shared?" \
+			--entry-text "Shared folder")" || return
+	fi
+
+	local args=(add "$name" "$link")
+	[ "$edit" = "Yes" ] && args+=(--edit)
+
+	if ! run_waiting "Adding $name..." "$CLOUD_MOUNT" "${args[@]}"; then
+		show_error "It could not be added."
+		return
+	fi
+
+	if zenity --question --title "$TITLE" --ok-label "Open" --cancel-label "Not now" \
+		--text "$name is ready in Shared."; then
+		xdg-open "$HOME/Shared/$name" >/dev/null 2>&1 &
+	fi
+}
+
+remove_drive() {
+	local rows=() name mode state pick
+	while IFS=$'\t' read -r name mode state; do
+		rows+=("$name" "$mode")
+	done < <("$CLOUD_MOUNT" list)
+
+	if [ "${#rows[@]}" -eq 0 ]; then
+		zenity --info --title "$TITLE" --text "Nothing is added yet."
+		return
+	fi
+
+	pick="$(zenity --list --title "$TITLE" --text "Choose one to remove" \
+		--column "Name" --column "Access" --ok-label "Remove" \
+		--width 450 --height 300 "${rows[@]}")" || return
+	[ -n "$pick" ] || return
+
+	zenity --question --title "$TITLE" --ok-label "Remove" --cancel-label "Keep" \
+		--text "Remove $pick from Shared?\nThe files stay in Google Drive." || return
+
+	if ! run_waiting "Removing $pick..." "$CLOUD_MOUNT" remove "$pick"; then
+		show_error "It could not be removed."
+	fi
+}
+
+while true; do
+	rows=()
+	while IFS=$'\t' read -r name mode state; do
+		[ "$state" = "active" ] || mode="$mode (not working)"
+		rows+=("$name" "$mode")
+	done < <("$CLOUD_MOUNT" list)
+
+	choice="$(zenity --list --title "$TITLE" \
+		--text "Shared drives and folders open in Files under Shared." \
+		--column "Name" --column "Access" \
+		--ok-label "Open" --cancel-label "Close" \
+		--extra-button "Add" --extra-button "Remove" \
+		--width 450 --height 350 "${rows[@]}")"
+	rc=$?
+
+	# Open gives exit code 0 with the chosen name; Add and Remove give 1
+	# with the button's label; Close gives 1 with nothing
+	if [ "$rc" -eq 0 ]; then
+		[ -n "$choice" ] && xdg-open "$HOME/Shared/$choice" >/dev/null 2>&1 &
+	elif [ "$choice" = "Add" ]; then
+		add_drive
+	elif [ "$choice" = "Remove" ]; then
+		remove_drive
+	else
+		exit 0
+	fi
+done

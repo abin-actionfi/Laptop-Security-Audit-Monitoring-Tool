@@ -18,6 +18,8 @@ fi
 REMOTE="employees"
 SHARED_REMOTE="shared"
 MOUNT_CMD="$HOME/.local/bin/cloud-mount"
+APP_CMD="$HOME/.local/bin/shared-drives"
+APP_ENTRY="$HOME/.local/share/applications/shared-drives.desktop"
 NAME="cloud-sync"
 SYNC_SCRIPT="$HOME/.local/bin/$NAME"
 STATE_DIR="$HOME/.local/state/$NAME"
@@ -49,12 +51,10 @@ done
 # --- --remove: undo everything this script set up, keep all files ---
 
 if [ "$REMOVE" -eq 1 ]; then
-	for unit in "$UNIT_DIR"/cloud-mount-*.service; do
-		[ -f "$unit" ] || continue
-		mount_name="$(basename "$unit" .service)"
-		"$PROJECT_DIR/cloud-mount" remove "${mount_name#cloud-mount-}"
-	done
-	rm -f "$MOUNT_CMD"
+	while IFS=$'\t' read -r mount_name _; do
+		"$PROJECT_DIR/cloud-mount" remove "$mount_name"
+	done < <("$PROJECT_DIR/cloud-mount" list)
+	rm -f "$MOUNT_CMD" "$APP_CMD" "$APP_ENTRY"
 	systemctl --user disable --now "$NAME.timer" >/dev/null 2>&1
 	rm -f "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$NAME.service" "$SYNC_SCRIPT"
 	systemctl --user daemon-reload
@@ -115,16 +115,24 @@ else
 
 	read -rp "Client ID: " client_id
 	read -rsp "Client secret: " client_secret; echo >&2
-	read -rp "Folder ID of this employee's folder in Employees: " folder_id
+	read -rp "Link or ID of this employee's folder in Employees: " folder_id
 
-	if [ -z "$client_id" ] || [ -z "$client_secret" ]; then
-		echo "ERROR: the client ID and secret cannot be empty" >&2
+	if ! [[ "$client_id" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]]; then
+		echo "ERROR: that is not a client ID, it looks like 123456789-abc123.apps.googleusercontent.com" >&2
 		exit 1
 	fi
+	if [ -z "$client_secret" ]; then
+		echo "ERROR: the client secret cannot be empty" >&2
+		exit 1
+	fi
+	[[ "$folder_id" =~ /folders/([A-Za-z0-9_-]+) ]] && folder_id="${BASH_REMATCH[1]}"
 	if ! [[ "$folder_id" =~ ^[A-Za-z0-9_-]+$ ]]; then
-		echo "ERROR: that is not a folder ID, copy the part after folders/ in the folder's link" >&2
+		echo "ERROR: that is not a folder link or ID" >&2
 		exit 1
 	fi
+
+	# an interrupted or failed sign-in must not leave a half-made connection
+	trap 'rclone config delete "$REMOTE" >/dev/null 2>&1; echo >&2; log_info "cloud: sign-in cancelled, nothing was kept"; exit 1' INT
 
 	log_info "cloud: a browser will open, sign in with the employee's work account"
 	if ! rclone config create "$REMOTE" drive \
@@ -133,9 +141,11 @@ else
 		scope=drive \
 		root_folder_id="$folder_id" >/dev/null; then
 		unset client_secret
-		log_info "cloud: failed to create the connection"
+		rclone config delete "$REMOTE" >/dev/null 2>&1
+		log_info "cloud: failed to create the connection, nothing was kept"
 		exit 1
 	fi
+	trap - INT
 	unset client_secret
 fi
 
@@ -162,9 +172,25 @@ if ! rclone listremotes | grep -qx "$SHARED_REMOTE:"; then
 	unset conf
 fi
 
-mkdir -p "$(dirname "$MOUNT_CMD")"
+mkdir -p "$(dirname "$MOUNT_CMD")" "$(dirname "$APP_ENTRY")"
 cp "$PROJECT_DIR/cloud-mount" "$MOUNT_CMD"
-chmod 755 "$MOUNT_CMD"
+cp "$PROJECT_DIR/shared-drives" "$APP_CMD"
+chmod 755 "$MOUNT_CMD" "$APP_CMD"
+
+cat > "$APP_ENTRY" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Shared Drives
+Comment=Open Google shared drives in Files
+Exec=$APP_CMD
+Icon=folder-remote
+Terminal=false
+Categories=Utility;
+EOF
+
+if ! command -v zenity >/dev/null 2>&1; then
+	log_info "cloud: zenity is not installed, the Shared Drives app will not open"
+fi
 
 # --- 2. the matching folders in Drive ---
 
@@ -243,7 +269,7 @@ systemctl --user enable --now "$NAME.timer" >/dev/null 2>&1
 
 if systemctl --user is-active --quiet "$NAME.timer"; then
 	log_info "cloud: ${SYNC_FOLDERS[*]} sync every $SYNC_EVERY_MINUTES minutes"
-	log_info "cloud: cloud-mount is installed for shared drives, it works after the next login"
+	log_info "cloud: the Shared Drives app is in the app menu, and cloud-mount works in a terminal after the next login"
 else
 	log_info "cloud: the timer did not start, check: systemctl --user status $NAME.timer"
 	exit 1

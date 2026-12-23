@@ -1,7 +1,8 @@
 #!/bin/bash
 # Mounts a shared drive, or a folder shared with this account, under ~/Shared.
 # Access is decided in Google Drive: removing someone's access there stops
-# their mount working at once. Installed into ~/.local/bin by setup-cloud.sh.
+# their mount working at once. Installed into ~/.local/bin by setup-cloud.sh,
+# and used by the Shared Drives app.
 
 REMOTE="shared"
 SHARED_DIR="$HOME/Shared"
@@ -15,68 +16,112 @@ usage() {
 cloud-mount add NAME LINK [--edit]   mount a shared drive or folder at ~/Shared/NAME
                                      read-only unless --edit is given
 cloud-mount remove NAME              unmount it and delete its cache
-cloud-mount list                     show what is mounted
+cloud-mount list                     show what is mounted (name, access, state)
+cloud-mount lookup LINK              print the drive or folder's name in Drive
 EOF
 	exit 1
 }
 
-if [ "$EUID" -eq 0 ]; then
-	echo "ERROR: run this as the employee, not with sudo" >&2
+fail() {
+	echo "ERROR: $1" >&2
 	exit 1
+}
+
+if [ "$EUID" -eq 0 ]; then
+	fail "run this as the employee, not with sudo"
 fi
 
 if ! systemctl --user show-environment >/dev/null 2>&1; then
-	echo "ERROR: cannot reach this user's systemd, run this from the employee's own desktop login, not through su or sudo" >&2
-	exit 1
+	fail "cannot reach this user's systemd, run this from the employee's own desktop login, not through su or sudo"
 fi
 
+# Letters, numbers, spaces and . _ ( ) - only, so the name is safe as a folder
+# name and inside a systemd unit
 check_name() {
-	if ! [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]; then
-		echo "ERROR: NAME can only use letters, numbers, - and _: '$1'" >&2
-		exit 1
+	if ! [[ "$1" =~ ^[A-Za-z0-9_\(\)-][A-Za-z0-9\ ._\(\)-]*$ ]]; then
+		fail "a name can only use letters, numbers, spaces and . _ ( ) -, and cannot start with a dot or space: '$1'"
 	fi
 }
 
 unit_of() {
-	echo "cloud-mount-$1.service"
+	echo "cloud-mount-$(systemd-escape "$1").service"
+}
+
+need_remote() {
+	rclone listremotes | grep -qx "$REMOTE:" || fail "cloud storage is not set up on this laptop, contact IT"
+}
+
+# Sets ID from a Drive link or a bare ID
+parse_link() {
+	if [[ "$1" =~ /folders/([A-Za-z0-9_-]+) ]] || [[ "$1" =~ [?\&]id=([A-Za-z0-9_-]+) ]]; then
+		ID="${BASH_REMATCH[1]}"
+	elif [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]; then
+		ID="$1"
+	else
+		fail "that is not a Google Drive folder link"
+	fi
+}
+
+# Sets SOURCE and KIND for ID: a whole shared drive, or a folder
+resolve() {
+	if rclone lsf "$REMOTE,team_drive=$ID:" --max-depth 1 >/dev/null 2>&1; then
+		SOURCE="$REMOTE,team_drive=$ID:"
+		KIND="drive"
+	elif rclone lsf "$REMOTE,root_folder_id=$ID:" --max-depth 1 >/dev/null 2>&1; then
+		SOURCE="$REMOTE,root_folder_id=$ID:"
+		KIND="folder"
+	else
+		fail "this account cannot open it. Check the link, and ask whoever sent it to share it with you in Drive"
+	fi
+}
+
+# Prints the name Drive shows for ID, made safe for check_name, or nothing
+drive_name() {
+	local json
+	if [ "$KIND" = "drive" ]; then
+		json="$(rclone backend drives "$REMOTE:" 2>/dev/null)"
+	else
+		json="$(rclone lsjson "$REMOTE:" --drive-shared-with-me --dirs-only 2>/dev/null)"
+	fi
+	python3 -c '
+import json, re, sys
+want = sys.argv[1]
+try:
+    items = json.loads(sys.stdin.read() or "[]")
+except ValueError:
+    items = []
+for i in items:
+    if i.get("id", i.get("ID")) == want:
+        name = re.sub(r"[^A-Za-z0-9 ._()-]", "-", i.get("name", i.get("Name", "")))
+        print(name.lstrip(". ").strip())
+        break
+' "$ID" <<< "$json"
+}
+
+cmd_lookup() {
+	[ -n "${1:-}" ] || usage
+	need_remote
+	parse_link "$1"
+	resolve
+	drive_name
 }
 
 cmd_add() {
-	local name="$1" link="$2" edit=0 id source unit readonly_flag=" --read-only"
+	local name="${1:-}" link="${2:-}" edit=0 unit readonly_flag=" --read-only"
 	[ -n "$name" ] && [ -n "$link" ] || usage
-	[ "${3:-}" = "--edit" ] && edit=1
-	[ -n "${3:-}" ] && [ "$edit" -eq 0 ] && usage
+	case "${3:-}" in
+		"") ;;
+		--edit) edit=1 ;;
+		*) usage ;;
+	esac
 	check_name "$name"
-
-	if [[ "$link" =~ /folders/([A-Za-z0-9_-]+) ]] || [[ "$link" =~ [?\&]id=([A-Za-z0-9_-]+) ]]; then
-		id="${BASH_REMATCH[1]}"
-	elif [[ "$link" =~ ^[A-Za-z0-9_-]+$ ]]; then
-		id="$link"
-	else
-		echo "ERROR: not a Google Drive folder link: $link" >&2
-		exit 1
-	fi
-
-	if ! rclone listremotes | grep -qx "$REMOTE:"; then
-		echo "ERROR: cloud is not set up on this laptop, run setup-cloud.sh first" >&2
-		exit 1
-	fi
+	need_remote
+	parse_link "$link"
 
 	unit="$(unit_of "$name")"
-	if [ -f "$UNIT_DIR/$unit" ]; then
-		echo "ERROR: $name is already mounted, run: cloud-mount remove $name" >&2
-		exit 1
-	fi
+	[ -f "$UNIT_DIR/$unit" ] && fail "'$name' is already added"
 
-	if rclone lsf "$REMOTE,team_drive=$id:" --max-depth 1 >/dev/null 2>&1; then
-		source="$REMOTE,team_drive=$id:"
-	elif rclone lsf "$REMOTE,root_folder_id=$id:" --max-depth 1 >/dev/null 2>&1; then
-		source="$REMOTE,root_folder_id=$id:"
-	else
-		echo "ERROR: cannot open it. Check the link, and that this account has been given access in Drive" >&2
-		exit 1
-	fi
-
+	resolve
 	[ "$edit" -eq 1 ] && readonly_flag=""
 
 	mkdir -p "$SHARED_DIR/$name" "$CACHE_DIR/$name" "$UNIT_DIR"
@@ -87,8 +132,8 @@ Description=Google Drive at ~/Shared/$name
 
 [Service]
 Type=notify
-ExecStartPre=/bin/mkdir -p %h/Shared/$name
-ExecStart=$(command -v rclone) mount "$source" %h/Shared/$name --cache-dir %h/.cache/cloud-mount/$name --vfs-cache-mode full --vfs-cache-max-size $CACHE_MAX_SIZE --vfs-cache-max-age $CACHE_MAX_AGE$readonly_flag
+ExecStartPre=/bin/mkdir -p "%h/Shared/$name"
+ExecStart=$(command -v rclone) mount "$SOURCE" "%h/Shared/$name" --cache-dir "%h/.cache/cloud-mount/$name" --vfs-cache-mode full --vfs-cache-max-size $CACHE_MAX_SIZE --vfs-cache-max-age $CACHE_MAX_AGE$readonly_flag
 Restart=on-failure
 RestartSec=30
 
@@ -99,28 +144,23 @@ EOF
 	systemctl --user daemon-reload
 	systemctl --user enable --now "$unit" >/dev/null 2>&1
 
-	if systemctl --user is-active --quiet "$unit"; then
-		if [ "$edit" -eq 1 ]; then
-			echo "cloud-mount: $name is mounted at ~/Shared/$name, changes save back to Drive"
-		else
-			echo "cloud-mount: $name is mounted at ~/Shared/$name, read-only"
-		fi
+	if ! systemctl --user is-active --quiet "$unit"; then
+		fail "it could not be opened. IT can check: systemctl --user status '$unit'"
+	fi
+
+	if [ "$edit" -eq 1 ]; then
+		echo "cloud-mount: '$name' is in ~/Shared/$name, changes save back to Drive"
 	else
-		echo "ERROR: the mount did not start, check: systemctl --user status $unit" >&2
-		exit 1
+		echo "cloud-mount: '$name' is in ~/Shared/$name, read-only"
 	fi
 }
 
 cmd_remove() {
-	local name="$1" unit
+	local name="${1:-}" unit
 	[ -n "$name" ] || usage
 	check_name "$name"
 	unit="$(unit_of "$name")"
-
-	if [ ! -f "$UNIT_DIR/$unit" ]; then
-		echo "ERROR: $name is not mounted" >&2
-		exit 1
-	fi
+	[ -f "$UNIT_DIR/$unit" ] || fail "'$name' is not added"
 
 	systemctl --user disable --now "$unit" >/dev/null 2>&1
 	rm -f "$UNIT_DIR/$unit"
@@ -131,28 +171,26 @@ cmd_remove() {
 		echo "cloud-mount: ~/Shared/$name is not empty after unmounting, left as it is"
 	fi
 	rmdir "$SHARED_DIR" 2>/dev/null
-
-	echo "cloud-mount: $name removed"
+	echo "cloud-mount: '$name' removed"
 }
 
+# One line per mount: name, access, state, separated by tabs
 cmd_list() {
-	local unit name mode state found=0
+	local unit base name mode
 	for unit in "$UNIT_DIR"/cloud-mount-*.service; do
 		[ -f "$unit" ] || continue
-		found=1
-		name="$(basename "$unit" .service)"
-		name="${name#cloud-mount-}"
-		mode="editable"
+		base="$(basename "$unit" .service)"
+		name="$(systemd-escape --unescape "${base#cloud-mount-}")"
+		mode="allow edits"
 		grep -q -- '--read-only' "$unit" && mode="read-only"
-		state="$(systemctl --user is-active "$(basename "$unit")")"
-		echo "$name  ~/Shared/$name  $mode  $state"
+		printf '%s\t%s\t%s\n' "$name" "$mode" "$(systemctl --user is-active "$base.service")"
 	done
-	[ "$found" -eq 1 ] || echo "cloud-mount: nothing mounted"
 }
 
 case "${1:-}" in
 	add) shift; cmd_add "$@" ;;
 	remove) shift; cmd_remove "$@" ;;
 	list) cmd_list ;;
+	lookup) shift; cmd_lookup "$@" ;;
 	*) usage ;;
 esac
