@@ -140,13 +140,11 @@ else
 		client_secret="$client_secret" \
 		scope=drive \
 		root_folder_id="$folder_id" >/dev/null; then
-		unset client_secret
 		rclone config delete "$REMOTE" >/dev/null 2>&1
 		log_info "cloud: failed to create the connection, nothing was kept"
 		exit 1
 	fi
 	trap - INT
-	unset client_secret
 fi
 
 if ! rclone lsf "$REMOTE:" >/dev/null 2>&1; then
@@ -165,11 +163,9 @@ if ! rclone listremotes | grep -qx "$SHARED_REMOTE:"; then
 		client_secret="$(sed -n 's/^client_secret = //p' <<< "$conf")" \
 		token="$(sed -n 's/^token = //p' <<< "$conf")" \
 		scope=drive --non-interactive >/dev/null; then
-		unset conf
 		log_info "cloud: failed to create the connection for shared drives"
 		exit 1
 	fi
-	unset conf
 fi
 
 mkdir -p "$(dirname "$MOUNT_CMD")" "$(dirname "$APP_ENTRY")"
@@ -187,10 +183,6 @@ Icon=folder-remote
 Terminal=false
 Categories=Utility;
 EOF
-
-if ! command -v zenity >/dev/null 2>&1; then
-	log_info "cloud: zenity is not installed, the Shared Drives app will not open"
-fi
 
 # --- 2. the matching folders in Drive ---
 

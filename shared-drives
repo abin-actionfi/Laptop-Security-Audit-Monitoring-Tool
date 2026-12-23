@@ -70,11 +70,6 @@ remove_drive() {
 		rows+=("$name" "$mode")
 	done < <("$CLOUD_MOUNT" list)
 
-	if [ "${#rows[@]}" -eq 0 ]; then
-		zenity --info --title "$TITLE" --text "Nothing is added yet."
-		return
-	fi
-
 	pick="$(zenity --list --title "$TITLE" --text "Choose one to remove" \
 		--column "Name" --column "Access" --ok-label "Remove" \
 		--width 450 --height 300 "${rows[@]}")" || return

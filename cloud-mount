@@ -167,13 +167,6 @@ cmd_remove() {
 	rm -f "$UNIT_DIR/$unit"
 	systemctl --user daemon-reload
 
-	# If Files had the folder open, rclone could not unmount it and left a
-	# dead mount behind. A lazy unmount detaches it even while it is in use.
-	fusermount3 -uz "$SHARED_DIR/$name" 2>/dev/null
-	if grep -qF " ${SHARED_DIR// /\\040}/${name// /\\040} " /proc/mounts; then
-		echo "cloud-mount: ~/Shared/$name could not be unmounted, close Files and run: fusermount3 -uz \"$HOME/Shared/$name\"" >&2
-	fi
-
 	rm -rf "${CACHE_DIR:?}/$name"
 
 	if ! rmdir "$SHARED_DIR/$name" 2>/dev/null; then
