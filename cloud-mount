@@ -134,6 +134,7 @@ Description=Google Drive at ~/Shared/$name
 Type=notify
 ExecStartPre=/bin/mkdir -p "%h/Shared/$name"
 ExecStart=$(command -v rclone) mount "$SOURCE" "%h/Shared/$name" --cache-dir "%h/.cache/cloud-mount/$name" --vfs-cache-mode full --vfs-cache-max-size $CACHE_MAX_SIZE --vfs-cache-max-age $CACHE_MAX_AGE$readonly_flag
+ExecStopPost=-/usr/bin/fusermount3 -uz "%h/Shared/$name"
 Restart=on-failure
 RestartSec=30
 
