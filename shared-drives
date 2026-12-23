@@ -95,6 +95,17 @@ while true; do
 		rows+=("$name" "$mode")
 	done < <("$CLOUD_MOUNT" list)
 
+	# zenity's list crashes when it is given no rows (it then tries to read
+	# rows from its input), so an empty list gets its own window
+	if [ "${#rows[@]}" -eq 0 ]; then
+		if zenity --question --title "$TITLE" --ok-label "Add" --cancel-label "Close" \
+			--text "No shared drives are added yet.\nClick Add and paste the link you were sent."; then
+			add_drive
+			continue
+		fi
+		exit 0
+	fi
+
 	choice="$(zenity --list --title "$TITLE" \
 		--text "Shared drives and folders open in Files under Shared." \
 		--column "Name" --column "Access" \
