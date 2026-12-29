@@ -478,12 +478,19 @@ harden_admin() {
 
 ask_admin_password
 validate_admin_password
-harden_firewall
-harden_usb
-harden_screenlock
-harden_passwords
-harden_updates
-harden_firmware
-harden_lockout
-harden_cloud_tools
-harden_admin
+
+FAILED=()
+for step in harden_firewall harden_usb harden_screenlock harden_passwords harden_updates \
+    harden_firmware harden_lockout harden_cloud_tools harden_admin; do
+    "$step" || FAILED+=("${step#harden_}")
+done
+
+if [ "${#FAILED[@]}" -gt 0 ]; then
+    log_info "summary: ${#FAILED[@]} step(s) failed: ${FAILED[*]}. See the lines above"
+    exit 1
+fi
+if [ "$APPLY" -eq 1 ]; then
+    log_info "summary: all steps completed"
+else
+    log_info "summary: dry run finished, nothing was changed"
+fi

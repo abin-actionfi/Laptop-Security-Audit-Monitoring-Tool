@@ -25,7 +25,7 @@ The first three run once and are then deleted from the laptop. `audit.sh` stays,
 
 Run once, before the laptop is handed over. **It changes nothing unless you pass `--apply`** — by default it prints what it would do, so you can read it first. When it needs to set the `admin` password, it asks for it at a hidden prompt, so the password never appears on screen or in shell history.
 
-IT sets 9 things:
+It sets 9 things:
 
 - **Firewall** — blocks all incoming connections except from the monitoring server
 - **USB** — blocks USB devices except keyboards, mice, webcams, headsets and Bluetooth

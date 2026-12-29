@@ -31,16 +31,16 @@ if ! systemd-analyze calendar "$AUDIT_SCHEDULE" >/dev/null 2>&1; then
     exit 1
 fi
 
+if ! [[ "$LOG_KEEP_WEEKS" =~ ^[0-9]+$ ]] || [ "$LOG_KEEP_WEEKS" -lt 1 ]; then
+    echo "ERROR: LOG_KEEP_WEEKS in $CONFIG_FILE must be a whole number of 1 or more" >&2
+    exit 1
+fi
+
 if ! dpkg -s prometheus-node-exporter >/dev/null 2>&1; then
     if ! apt-get install -y prometheus-node-exporter; then
         echo "ERROR: could not install prometheus-node-exporter" >&2
         exit 1
     fi
-fi
-
-if ! [[ "$LOG_KEEP_WEEKS" =~ ^[0-9]+$ ]] || [ "$LOG_KEEP_WEEKS" -lt 1 ]; then
-    echo "ERROR: LOG_KEEP_WEEKS in $CONFIG_FILE must be a whole number of 1 or more" >&2
-    exit 1
 fi
 
 mkdir -p "$INSTALL_DIR"

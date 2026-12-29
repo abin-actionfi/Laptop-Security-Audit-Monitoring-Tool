@@ -136,6 +136,8 @@ sudo ./harden.sh --apply --keep-sudo developer
 
 Removing sudo takes effect at each account's next login. A session that was already open keeps sudo until it logs out.
 
+To give someone sudo later, re-run `harden.sh --apply` with `--keep-sudo` for them and for everyone else who keeps it (section 11.2). Do not add them with `usermod`: the audit reports them as an unapproved admin, and the next `harden.sh --apply` removes them again.
+
 ### 3.4 Verify
 
 ```bash
@@ -287,7 +289,7 @@ Record the laptop in the asset register: laptop name, asset sticker, employee, d
 
 ### 7.3 Tell the employee
 
-- Documents and Pictures sync with their folder in Google Drive every 15 minutes while they are logged in. Deleting a file on the laptop deletes it in Drive too; it stays in Drive's trash for 30 days.
+- Their Documents, Pictures, Desktop, Downloads, Videos and Music folders sync with their folder in Google Drive every 15 minutes while they are logged in. The list is `SYNC_FOLDERS` in `config/cloud.conf`. Deleting a file on the laptop deletes it in Drive too; it stays in Drive's trash for 30 days.
 - When someone shares a shared drive or folder with them, they open **Shared Drives** from the app menu, click **Add** and paste the link. It appears under `Shared` in Files.
 - In `Shared`, delete with **Shift+Delete**. A normal delete moves the file into a hidden trash folder inside the shared drive, where others can still see it.
 - USB devices other than keyboards, mice, webcams and headsets will not work. Contact IT if they need one.
