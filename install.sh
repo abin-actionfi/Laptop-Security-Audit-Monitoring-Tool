@@ -38,6 +38,11 @@ if ! dpkg -s prometheus-node-exporter >/dev/null 2>&1; then
     fi
 fi
 
+if ! [[ "$LOG_KEEP_WEEKS" =~ ^[0-9]+$ ]] || [ "$LOG_KEEP_WEEKS" -lt 1 ]; then
+    echo "ERROR: LOG_KEEP_WEEKS in $CONFIG_FILE must be a whole number of 1 or more" >&2
+    exit 1
+fi
+
 mkdir -p "$INSTALL_DIR"
 rm -rf "${INSTALL_DIR:?}/lib" "${INSTALL_DIR:?}/modules" "${INSTALL_DIR:?}/config"
 cp -r "$PROJECT_DIR/lib" "$PROJECT_DIR/modules" "$PROJECT_DIR/config" "$INSTALL_DIR/"
@@ -76,7 +81,7 @@ EOF
 cat > /etc/logrotate.d/laptop-audit <<EOF
 $INSTALL_DIR/logs/*.log {
     weekly
-    rotate 8
+    rotate $LOG_KEEP_WEEKS
     compress
     missingok
     notifempty
