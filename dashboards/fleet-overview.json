@@ -5,8 +5,8 @@
     "name": "ad486hn",
     "namespace": "default",
     "uid": "70f7d35e-909b-4631-bb92-0568339b885c",
-    "resourceVersion": "1798535139691981",
-    "generation": 45,
+    "resourceVersion": "1798547934430991",
+    "generation": 47,
     "creationTimestamp": "2026-11-25T10:19:28Z",
     "labels": {
       "grafana.app/deprecatedInternalID": "4339403633897472"
@@ -15,7 +15,7 @@
       "grafana.app/createdBy": "user:ag566hacbszy8f",
       "grafana.app/saved-from-ui": "Grafana v13.4.0 (e360c799ed)",
       "grafana.app/updatedBy": "user:ag566hacbszy8f",
-      "grafana.app/updatedTimestamp": "2026-12-29T09:05:39Z"
+      "grafana.app/updatedTimestamp": "2026-12-29T12:38:54Z"
     }
   },
   "spec": {
@@ -219,30 +219,6 @@
                       }
                     },
                     "refId": "G",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "bg5685frhz1moa"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": false,
-                        "expr": "laptop_audit_info",
-                        "format": "table",
-                        "instant": true,
-                        "legendFormat": "__auto",
-                        "range": false
-                      }
-                    },
-                    "refId": "H",
                     "hidden": false
                   }
                 },
@@ -1392,7 +1368,7 @@
               "x": 0,
               "y": 0,
               "width": 16,
-              "height": 12,
+              "height": 16,
               "element": {
                 "kind": "ElementReference",
                 "name": "panel-1"
@@ -1405,7 +1381,7 @@
               "x": 16,
               "y": 0,
               "width": 8,
-              "height": 12,
+              "height": 16,
               "element": {
                 "kind": "ElementReference",
                 "name": "panel-6"
@@ -1416,7 +1392,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 0,
-              "y": 12,
+              "y": 16,
               "width": 4,
               "height": 8,
               "element": {
@@ -1429,7 +1405,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 4,
-              "y": 12,
+              "y": 16,
               "width": 4,
               "height": 8,
               "element": {
@@ -1442,7 +1418,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 8,
-              "y": 12,
+              "y": 16,
               "width": 4,
               "height": 8,
               "element": {
@@ -1455,7 +1431,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 12,
-              "y": 12,
+              "y": 16,
               "width": 4,
               "height": 8,
               "element": {
@@ -1468,7 +1444,7 @@
             "kind": "GridLayoutItem",
             "spec": {
               "x": 16,
-              "y": 12,
+              "y": 16,
               "width": 8,
               "height": 8,
               "element": {
