@@ -37,13 +37,13 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:9090']
 
+  # One entry per laptop: its address, and the name shown on the dashboard.
+  # Removing an entry retires the laptop from the dashboard.
   - job_name: node
-    # If prometheus-node-exporter is installed, grab stats about the local
-    # machine by default.
     static_configs:
-      - targets: ['localhost:9100', 'employee-Ubuntu-24-04-PC-Q35-ICH9-2009:9100']
-    relabel_configs:
-      - source_labels: [__address__]
-        regex: '([^:]+).*'
-        target_label: laptop
-        replacement: '$1'
+      - targets: ['localhost:9100']
+        labels:
+          laptop: 'monitoring-server'
+      - targets: ['192.0.2.20:9100']
+        labels:
+          laptop: 'employee-name'

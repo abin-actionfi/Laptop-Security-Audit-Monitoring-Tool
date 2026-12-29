@@ -17,7 +17,7 @@ Built for a fleet of around ten laptops, with no agent to license and nothing le
 | `setup-cloud.sh` | Once, at handout | the employee | Connects Google Drive so their work syncs off the laptop |
 | `audit.sh` | Every week, automatically | root | Checks everything and reports to the dashboard |
 
-The first three run once and are then deleted from the laptop. Only `audit.sh` stays.
+The first three run once and are then deleted from the laptop. `audit.sh` stays, and `setup-cloud.sh` leaves the sync and the Shared Drives app in the employee's account.
 
 ---
 
@@ -41,13 +41,15 @@ Every setting comes from `config/harden.conf`, so changing policy across the fle
 
 ## `install.sh` — puts the audit on the laptop
 
-Copies the audit to `/opt/laptop-audit`, owned by root so the employee cannot alter or disable it, and creates a weekly timer. Default is Mondays at 15:00, set by one line in `config/audit.conf`.
+Installs node exporter, which the dashboard collects from, copies the audit to `/opt/laptop-audit`, owned by root so the employee cannot alter or disable it, and creates a weekly timer. Default is Mondays at 15:00, set by one line in `config/audit.conf`.
 
 ## `setup-cloud.sh` — connects Google Drive
 
 Run by the employee, because only they can sign in to their own Google account. Keeps chosen folders, such as Documents and Pictures, in two-way sync with the employee's own folder in the company's `Employees` shared drive, every 15 minutes. Their work stays on the laptop for offline use and is also held in Drive, owned by the company, so a lost laptop does not mean lost work.
 
 Files deleted on either side are deleted on the other, and stay in Drive's trash for 30 days.
+
+It also installs the **Shared Drives** app. When someone shares a shared drive or a folder with an employee in Google Drive, the employee pastes the link into the app and it opens under `Shared` in Files, read-only unless edits are allowed. Access is controlled in Drive: removing someone's access there stops it working on their laptop at once.
 
 ## `audit.sh` — checks it stayed safe
 
@@ -65,7 +67,7 @@ It writes a full report to the laptop, and sends the counts and the text of ever
 
 **That the laptop itself is sound** — disk encryption, pending security updates, a reboot waiting after a kernel update, open network ports, and system resources.
 
-**That nothing suspicious has appeared** — programs running from temporary folders, scheduled jobs pointing at temporary folders, world-writable files, and changes to critical system files such as `/etc/passwd`, compared against a recorded baseline.
+**That nothing suspicious has appeared** — programs running from temporary folders, scheduled jobs pointing at temporary folders, world-writable files, and changes to `/etc/hosts`, compared against a recorded baseline.
 
 ---
 
@@ -88,8 +90,7 @@ Monitoring works by the server asking each laptop for its numbers, so a laptop h
 
 - Ubuntu 24.04
 - A monitoring server running Prometheus and Grafana
-- `node_exporter` on each laptop
-- Everything else is installed by `harden.sh`
+- Everything else is installed by `harden.sh` and `install.sh`
 
 ---
 
@@ -114,6 +115,8 @@ harden.sh          applies the security settings
 install.sh         installs and schedules the audit
 audit.sh           the weekly check
 setup-cloud.sh     Google Drive setup
+cloud-mount        mounts a shared drive on request (installed by setup-cloud.sh)
+shared-drives      the Shared Drives app, a front end for cloud-mount
 config/            the settings files
 lib/  modules/     the audit's internals
 dashboards/        Grafana dashboards, importable as JSON

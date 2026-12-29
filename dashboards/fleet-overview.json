@@ -1270,7 +1270,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "count(max_over_time(up{job=\"node\"}[7d]) == 0) or vector(0)",
+                        "expr": "count((max_over_time(up{job=\"node\"}[7d]) == 0) and on(instance) up{job=\"node\"}) or vector(0)",
                         "format": "table",
                         "instant": true,
                         "legendFormat": "__auto",

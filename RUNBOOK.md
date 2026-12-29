@@ -28,10 +28,11 @@ For what the tool is and how it works, see `README.md`.
 13. [Timers: check what is scheduled, change the audit schedule](#13-timers-check-what-is-scheduled-change-the-audit-schedule)
 14. [Move the monitoring server](#14-move-the-monitoring-server)
 15. [Offboard a laptop](#15-offboard-a-laptop)
+16. [Give someone a shared drive](#16-give-someone-a-shared-drive)
 
 **When something breaks**
 
-16. [Troubleshooting](#16-troubleshooting)
+17. [Troubleshooting](#17-troubleshooting)
 
 ---
 
@@ -43,7 +44,7 @@ Have these ready. You cannot finish provisioning without all of them.
 
 | Item | Where it comes from |
 |---|---|
-| Asset ID for this laptop | The sticker on the chassis |
+| Name for this laptop | The employee's name, lowercase, letters, numbers and hyphens only |
 | Disk encryption passphrase | You choose it. Record it in the IT password manager before you type it. |
 | `admin` password | You choose it. Must be at least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol. Record it in the password manager. |
 | Monitoring server address | Whatever Prometheus runs on |
@@ -68,7 +69,7 @@ If it still says `192.0.2.10`, fix it and push before provisioning anything. A l
 1. Boot the installer and choose a normal installation.
 2. **Tick "Encrypt the new Ubuntu installation for security".** This is the only chance. Disk encryption cannot be added afterwards without wiping the machine.
 3. Enter the disk encryption passphrase you recorded in step 1.
-4. When asked for the computer's name, enter the **asset ID** — for example `af-lt-007`. This becomes the laptop's name on the dashboard.
+4. When asked for the computer's name, enter the laptop's name from step 1 — for example `priya`. Use the same name on the dashboard in section 6.
 5. Create the employee's account with their name. Do **not** tick any option that grants administrator rights.
 6. Finish the install and let it reboot.
 7. Log in as the employee and install updates:
@@ -86,7 +87,7 @@ hostnamectl | grep 'Static hostname'
 lsblk -o NAME,TYPE,MOUNTPOINT | grep crypt
 ```
 
-The hostname must be the asset ID. The `lsblk` output must show a `crypt` line. If it doesn't, the disk is not encrypted — reinstall.
+The hostname must be the name from step 1. The `lsblk` output must show a `crypt` line. If it doesn't, the disk is not encrypted — reinstall.
 
 ---
 
@@ -206,28 +207,28 @@ Save a test file into Documents, wait for the next run, and confirm it appears i
 
 ## 6. Add the laptop to monitoring
 
-On the **monitoring server**, not the laptop.
+### 6.1 Check node_exporter on the laptop
 
-### 6.1 Install node_exporter on the laptop
-
-Back on the laptop, as `admin`:
+`install.sh` installed it in section 4. On the laptop, as `admin`:
 
 ```bash
-sudo apt install -y prometheus-node-exporter
 ss -tulnp | grep 9100
+hostname -I
 ```
 
-It must be listening. Leave it on all interfaces — the firewall is what restricts access.
+It must be listening. Leave it on all interfaces — the firewall is what restricts access. Note the first address `hostname -I` prints.
+
+The address changes when the laptop gets a new one from the office network. Ask IT to reserve this address for the laptop on the router (a DHCP reservation), or the laptop will show as DOWN when it changes.
 
 ### 6.2 Add the target
 
-On the monitoring server, edit `/etc/prometheus/prometheus.yml` and add the laptop's hostname to the node job's target list:
+On the **monitoring server**, edit `/etc/prometheus/prometheus.yml` and add an entry to the node job: the laptop's address, and the name shown on the dashboard.
 
 ```yaml
-      - targets: ['af-lt-006:9100', 'af-lt-007:9100']
+      - targets: ['192.168.86.195:9100']
+        labels:
+          laptop: 'priya'
 ```
-
-Use the hostname, not the IP. The IP changes when the DHCP lease does; the name doesn't.
 
 ### 6.3 Reload and verify
 
@@ -239,7 +240,7 @@ curl -s localhost:9090/api/v1/query --data-urlencode 'query=up{job="node"}' \
   | tr ',' '\n' | grep -E '"laptop"|"value"'
 ```
 
-The new laptop must appear with `"value":[...,"1"]`. A `0` means Prometheus can reach the name but not the port — check the laptop's firewall rule. No entry at all means the name doesn't resolve.
+The new laptop must appear with `"value":[...,"1"]`. A `0` means Prometheus cannot reach it — check the address and the laptop's firewall rule.
 
 The laptop appears on the Fleet Overview dashboard within a minute.
 
@@ -280,13 +281,15 @@ curl -s --data-urlencode 'query=up{job="node"}' localhost:9090/api/v1/query \
   | python3 -c 'import sys,json;[print(r["metric"]["instance"],"=",r["value"][1]) for r in json.load(sys.stdin)["data"]["result"]]'
 ```
 
-The new laptop must print `= 1`. Anything else, go to section 16.
+The new laptop must print `= 1`. Anything else, go to section 17.
 
-Record the laptop in the asset register: asset ID, employee, date provisioned, whether anyone besides `admin` holds sudo.
+Record the laptop in the asset register: laptop name, asset sticker, employee, date provisioned, whether anyone besides `admin` holds sudo.
 
 ### 7.3 Tell the employee
 
 - Documents and Pictures sync with their folder in Google Drive every 15 minutes while they are logged in. Deleting a file on the laptop deletes it in Drive too; it stays in Drive's trash for 30 days.
+- When someone shares a shared drive or folder with them, they open **Shared Drives** from the app menu, click **Add** and paste the link. It appears under `Shared` in Files.
+- In `Shared`, delete with **Shift+Delete**. A normal delete moves the file into a hidden trash folder inside the shared drive, where others can still see it.
 - USB devices other than keyboards, mice, webcams and headsets will not work. Contact IT if they need one.
 - The screen locks after five minutes.
 - They cannot install software that needs administrator rights. Contact IT.
@@ -310,7 +313,7 @@ sudo grep '^\[CRIT\]' /opt/laptop-audit/reports/$(sudo ls -t /opt/laptop-audit/r
 | Finding | Action |
 |---|---|
 | `security updates are pending` | `sudo apt update && sudo apt upgrade`, then reboot |
-| `File changed since baseline: /etc/passwd` | Section 9 |
+| `File changed since baseline: /etc/hosts` | Section 9 |
 | `Root filesystem is not encrypted` | The laptop was built wrong. It must be rebuilt — encryption cannot be added. |
 | `Unapproved admin` | `sudo gpasswd -d <user> sudo`, then confirm who granted it |
 | `usbguard is not running` | `sudo systemctl enable --now usbguard` |
@@ -328,26 +331,18 @@ sudo /opt/laptop-audit/audit.sh | grep -A6 'AUDIT SUMMARY'
 
 ## 9. Accept a legitimate file change
 
-Use this when the integrity check reports a change you have confirmed was intended — most often a package install that created a service account.
+Use this when the integrity check reports a change to `/etc/hosts` that you have confirmed was intended — most often renaming the laptop, which updates its own line in that file.
 
-### 9.1 Find out what changed it
-
-```bash
-sudo stat -c '%y %n' /etc/passwd /etc/shadow
-grep -B2 -A6 "Start-Date: $(date +%Y-%m-%d)" /var/log/apt/history.log | tail -40
-```
-
-Match the file's timestamp against the apt history. A package install inside that window is your explanation.
-
-### 9.2 Read every critical finding first
+### 9.1 Find out what changed
 
 ```bash
-sudo grep '^\[CRIT\]' /opt/laptop-audit/reports/$(sudo ls -t /opt/laptop-audit/reports | head -1)
+sudo stat -c '%y %n' /etc/hosts
+cat /etc/hosts
 ```
 
-**Rebaselining accepts every changed file at once, not only the one you investigated.** Explain all of them before continuing.
+Every line should be one you recognise: the `localhost` lines and the laptop's own name. A line sending a well-known website to another address is not a legitimate change.
 
-### 9.3 Rebaseline
+### 9.2 Rebaseline
 
 ```bash
 sudo /opt/laptop-audit/audit.sh --rebaseline
@@ -560,7 +555,7 @@ If you shorten the interval, also review the "Audit is stale" alert rule in Graf
 
 ### 14.1 On the new server
 
-Install Prometheus and Grafana. Copy `/etc/prometheus/prometheus.yml` from `monitoring-prometheus.yml.example` in the repository and add every laptop's hostname as a target.
+Install Prometheus and Grafana. Copy `/etc/prometheus/prometheus.yml` from `monitoring-prometheus.yml.example` in the repository and add an entry for every laptop, as in section 6.2.
 
 Import both dashboards from `dashboards/` in the repository: Grafana → Dashboards → New → Import → Upload JSON file. Point them at the new Prometheus data source.
 
@@ -597,14 +592,14 @@ Then remove the employee's access to their folder in Drive.
 
 ### 15.2 Remove it from monitoring
 
-On the monitoring server, delete the laptop's target line from `/etc/prometheus/prometheus.yml`, then:
+On the monitoring server, delete the laptop's entry (its `targets` and `labels` lines) from `/etc/prometheus/prometheus.yml`, then:
 
 ```bash
 promtool check config /etc/prometheus/prometheus.yml
 sudo systemctl reload prometheus
 ```
 
-Leaving it in place means a permanently down laptop on the dashboard.
+Leaving it in place means a permanently down laptop on the dashboard. Once it is removed, it drops off the dashboard within five minutes.
 
 ### 15.3 Wipe
 
@@ -614,13 +609,35 @@ Reinstall from scratch before reissuing. Do not hand a hardened laptop to a new 
 
 1. Revoke the employee's Google account access immediately in the Workspace admin console. This stops the laptop syncing.
 2. Remove the laptop from `prometheus.yml`.
-3. Record the asset ID and the date.
+3. Record the laptop name and the date.
 
 The disk is encrypted, so the data is not readable without the passphrase. Confirm the passphrase for that laptop was unique and is still in the password manager, not reused across the fleet.
 
 ---
 
-# 16. Troubleshooting
+## 16. Give someone a shared drive
+
+Access is given and taken away in Google Drive. The laptop only shows what the person's account can already open.
+
+### 16.1 Share it
+
+In Google Drive, share the shared drive, or just the folder inside it, with the person's work account. Choose **Viewer** if they only need to open files, or **Contributor** if they need to save changes back. Send them the link.
+
+### 16.2 They add it
+
+On their laptop, they open **Shared Drives** from the app menu, click **Add**, paste the link, and set **Allow edits** to **Yes** only if you gave Contributor or above. It appears under `Shared` in Files with its name from Drive.
+
+Anyone with access can copy files out of it. Only share what the person may keep a copy of.
+
+### 16.3 Take it back
+
+Remove their access in Google Drive. The folder stops working on their laptop straight away. They can then remove it in the Shared Drives app to tidy up; the files in Drive are not affected.
+
+From a terminal, the same actions are `cloud-mount add NAME LINK [--edit]`, `cloud-mount remove NAME` and `cloud-mount list`.
+
+---
+
+# 17. Troubleshooting
 
 ## The audit did not run
 
@@ -639,39 +656,28 @@ In order:
 ```bash
 # on the laptop
 systemctl is-active prometheus-node-exporter
-ss -tulnp | grep 9100
+hostname -I
 sudo ufw status | grep 9100
 
 # on the monitoring server
-getent hosts <laptop-hostname>
-curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<laptop-hostname>:9100/metrics
+curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<laptop-address>:9100/metrics
 ```
 
 | Result | Cause |
 |---|---|
 | node_exporter not active | `sudo systemctl enable --now prometheus-node-exporter` |
-| `getent` returns nothing | The monitoring server cannot resolve the name. See below — this is the one that catches people. |
-| `getent` works but `curl` returns `000` | The laptop's firewall is blocking the server. Check the allow rule points at the right address. |
+| `hostname -I` shows a different address from `prometheus.yml` | The laptop got a new address. Update its entry, and ask IT for a DHCP reservation so it stops changing. |
+| `curl` returns `000` | The laptop's firewall is blocking the server. Check the allow rule points at the right address. |
 | Everything looks fine | The laptop is off the office network. Pull-based monitoring cannot reach it. |
 
-### Use `getent`, not `dig`
-
-Prometheus resolves hostnames through the system resolver, which is what `getent hosts` uses. `dig` queries a DNS server directly, and the two can disagree.
-
-In particular, `dig @<dhcp-server> <hostname>` will often answer correctly while the monitoring server itself cannot resolve that name at all — the DHCP server knows it, but nothing has told the monitoring server to ask that DHCP server. Testing with `dig` in that situation tells you DNS is fine when it is not.
-
-A laptop in this state looks identical to a dead one: node_exporter running, firewall correct, `up = 0` on the dashboard, and `curl` returning `000`.
-
-To see exactly what Prometheus thinks, rather than inferring it:
+To see exactly what Prometheus thinks:
 
 ```bash
 curl -s --data-urlencode 'query=up{job="node"}' localhost:9090/api/v1/query \
-  | python3 -c 'import sys,json;[print(r["metric"]["instance"],"=",r["value"][1]) for r in json.load(sys.stdin)["data"]["result"]]'
+  | python3 -c 'import sys,json;[print(r["metric"]["laptop"],"=",r["value"][1]) for r in json.load(sys.stdin)["data"]["result"]]'
 ```
 
-Every laptop should print `= 1`. Do not use a check that pipes this through `tr` and `grep` — the value can end up on a line the filter misses, and a down target then looks identical to a healthy one.
-
-If the name genuinely cannot be resolved and the DHCP server will not register hostnames, the fallback is a DHCP reservation plus an entry in the monitoring server's `/etc/hosts`. That works, but it is a per-laptop entry someone has to maintain.
+Every laptop should print `= 1`.
 
 ## The dashboard shows a laptop twice, or with blank columns
 
@@ -717,6 +723,17 @@ rm ~/.local/state/cloud-sync/Documents/*.lst
 Replace `Documents` with the folder named in the error.
 
 To remove cloud sync from a laptop, run `./setup-cloud.sh --remove` as the employee. It removes the timer, the sync records and the Drive connection, and leaves every file on the laptop and in Drive as it is.
+
+## A folder in Shared says "Transport endpoint is not connected"
+
+Its mount stopped but the folder is still marked as mounted. As the employee:
+
+```bash
+fusermount3 -uz ~/Shared/NAME
+cloud-mount list
+```
+
+Then add it again in the Shared Drives app, or remove it there if it is no longer needed.
 
 ## An account is locked after wrong passwords
 
