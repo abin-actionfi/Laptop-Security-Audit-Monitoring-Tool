@@ -20,6 +20,7 @@ SHARED_REMOTE="shared"
 MOUNT_CMD="$HOME/.local/bin/cloud-mount"
 APP_CMD="$HOME/.local/bin/shared-drives"
 APP_ENTRY="$HOME/.local/share/applications/shared-drives.desktop"
+APP_ICON="$HOME/.local/share/icons/shared-drives.png"
 NAME="cloud-sync"
 SYNC_SCRIPT="$HOME/.local/bin/$NAME"
 STATE_DIR="$HOME/.local/state/$NAME"
@@ -54,7 +55,7 @@ if [ "$REMOVE" -eq 1 ]; then
 	while IFS=$'\t' read -r mount_name _; do
 		"$PROJECT_DIR/cloud-mount" remove "$mount_name"
 	done < <("$PROJECT_DIR/cloud-mount" list)
-	rm -f "$MOUNT_CMD" "$APP_CMD" "$APP_ENTRY"
+	rm -f "$MOUNT_CMD" "$APP_CMD" "$APP_ENTRY" "$APP_ICON"
 	systemctl --user disable --now "$NAME.timer" >/dev/null 2>&1
 	rm -f "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$NAME.service" "$SYNC_SCRIPT"
 	systemctl --user daemon-reload
@@ -168,9 +169,10 @@ if ! rclone listremotes | grep -qx "$SHARED_REMOTE:"; then
 	fi
 fi
 
-mkdir -p "$(dirname "$MOUNT_CMD")" "$(dirname "$APP_ENTRY")"
+mkdir -p "$(dirname "$MOUNT_CMD")" "$(dirname "$APP_ENTRY")" "$(dirname "$APP_ICON")"
 cp "$PROJECT_DIR/cloud-mount" "$MOUNT_CMD"
 cp "$PROJECT_DIR/shared-drives" "$APP_CMD"
+cp "$PROJECT_DIR/shared-drives.png" "$APP_ICON"
 chmod 755 "$MOUNT_CMD" "$APP_CMD"
 
 cat > "$APP_ENTRY" <<EOF
@@ -179,7 +181,7 @@ Type=Application
 Name=Shared Drives
 Comment=Open Google shared drives in Files
 Exec=$APP_CMD
-Icon=folder-remote
+Icon=$APP_ICON
 Terminal=false
 Categories=Utility;
 EOF
