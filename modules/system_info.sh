@@ -1,19 +1,5 @@
 #!/bin/bash
 
-check_firewall() {
-    section "FIREWALL"
-
-    if ! command -v ufw >/dev/null 2>&1; then
-        log_warn "ufw is not installed, no firewall check possible"
-        recommend "Install a firewall: apt install ufw"
-    elif ufw status | grep -q "inactive"; then
-        log_crit "Firewall (ufw) is inactive"
-        recommend "Enable the firewall: ufw enable"
-    else
-        log_ok "Firewall (ufw) is active"
-    fi
-}
-
 get_ssh_setting() {
     local key="$1"
     local file="$2"

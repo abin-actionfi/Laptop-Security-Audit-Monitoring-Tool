@@ -44,7 +44,6 @@ find "$PROJECT_DIR/reports" -name 'audit_*.txt' -mtime +"$REPORT_KEEP_DAYS" -del
 {
 check_system
 check_resources
-check_firewall
 check_ssh
 check_updates
 check_ports
@@ -58,7 +57,6 @@ check_usb_policy
 check_screen_lock
 check_password_policy
 check_disk_encryption
-check_cloud_mount
 check_pending_reboot
 
 print_summary

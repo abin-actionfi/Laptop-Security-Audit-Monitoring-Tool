@@ -113,9 +113,9 @@ else
 		exit 1
 	fi
 
-	read -rp "Client ID: " client_id
+	read -erp "Client ID: " client_id
 	read -rsp "Client secret: " client_secret; echo >&2
-	read -rp "Link or ID of this employee's folder in Employees: " folder_id
+	read -erp "Link or ID of this employee's folder in Employees: " folder_id
 
 	if ! [[ "$client_id" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]]; then
 		echo "ERROR: that is not a client ID, it looks like 123456789-abc123.apps.googleusercontent.com" >&2
