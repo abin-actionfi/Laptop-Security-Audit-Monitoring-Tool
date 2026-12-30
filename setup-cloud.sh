@@ -27,11 +27,12 @@ STATE_DIR="$HOME/.local/state/$NAME"
 UNIT_DIR="$HOME/.config/systemd/user"
 MIN_RCLONE="1.66.0"
 
-# --max-delete 100 stops bisync refusing a run because many files were deleted.
+# --force lets deletions sync even when they empty a folder.
 # Anything rclone deletes in Drive goes to Drive's trash for 30 days.
+
 BISYNC_FLAGS=(
 	--resilient --recover
-	--max-delete 100
+	--force
 	--conflict-resolve newer
 	--max-lock 2m
 	--create-empty-src-dirs
