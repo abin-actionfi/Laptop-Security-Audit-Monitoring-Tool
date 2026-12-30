@@ -290,6 +290,7 @@ Record the laptop in the asset register: laptop name, asset sticker, employee, d
 ### 7.3 Tell the employee
 
 - Their Documents, Pictures, Desktop, Downloads, Videos and Music folders sync with their folder in Google Drive every 15 minutes while they are logged in. The list is `SYNC_FOLDERS` in `config/cloud.conf`. Deleting a file on the laptop deletes it in Drive too; it stays in Drive's trash for 30 days.
+- Each of those folders has a hidden `.donotdelete` file. It keeps the folder from ever being empty, which would stop it syncing. If it is deleted, the next sync puts it back.
 - When someone shares a shared drive or folder with them, they open **Shared Drives** from the app menu, click **Add** and paste the link. It appears under `Shared` in Files.
 - In `Shared`, delete with **Shift+Delete**. A normal delete moves the file into a hidden trash folder inside the shared drive, where others can still see it.
 - USB devices other than keyboards, mice, webcams and headsets will not work. Contact IT if they need one.
@@ -590,7 +591,7 @@ The employee's synced folders are in their folder in the `Employees` shared driv
 journalctl --user -u cloud-sync.service -n 20
 ```
 
-Then remove the employee's access to their folder in Drive.
+Then remove the employee's access to their folder in Drive, and revoke the sync app's access: Workspace admin console → Directory → Users → the employee → Security → Connected applications → the sync app → Remove access.
 
 ### 15.2 Remove it from monitoring
 
@@ -609,11 +610,11 @@ Reinstall from scratch before reissuing. Do not hand a hardened laptop to a new 
 
 ### If the laptop is lost or stolen
 
-1. Revoke the employee's Google account access immediately in the Workspace admin console. This stops the laptop syncing.
+1. In the Workspace admin console, reset the employee's password and sign them out, then revoke the sync app: Directory → Users → the employee → Security → Connected applications → the sync app → Remove access. A password reset alone does not stop sync: Google keeps Drive app tokens valid after a password change, so anyone with a copy of the laptop's rclone config could still reach that Drive.
 2. Remove the laptop from `prometheus.yml`.
 3. Record the laptop name and the date.
 
-The disk is encrypted, so the data is not readable without the passphrase. Confirm the passphrase for that laptop was unique and is still in the password manager, not reused across the fleet.
+If the disk is encrypted, the data is not readable without the passphrase. Confirm the passphrase for that laptop was unique and is still in the password manager, not reused across the fleet.
 
 ---
 
@@ -709,10 +710,11 @@ journalctl --user -u cloud-sync.service -n 40
 
 A folder that failed shows `did not sync` in the log, with rclone's `ERROR` lines above it.
 
-If the error is about signing in or a token, the employee signs in again:
+If the error is about signing in or a token, the employee signs in again, once for each connection. The second one is used by the Shared Drives app:
 
 ```bash
 rclone config reconnect employees:
+rclone config reconnect shared:
 ```
 
 If the error says to run `--resync`, delete that folder's sync record and run the sync once. It rebuilds the record by copying both ways and deletes nothing:
