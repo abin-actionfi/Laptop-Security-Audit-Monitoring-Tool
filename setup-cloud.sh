@@ -27,9 +27,8 @@ STATE_DIR="$HOME/.local/state/$NAME"
 UNIT_DIR="$HOME/.config/systemd/user"
 MIN_RCLONE="1.66.0"
 
-# --force lets deletions sync even when they empty a folder.
+# --force: no limit on how many files one run may delete.
 # Anything rclone deletes in Drive goes to Drive's trash for 30 days.
-
 BISYNC_FLAGS=(
 	--resilient --recover
 	--force
@@ -198,8 +197,10 @@ for folder in "${SYNC_FOLDERS[@]}"; do
 done
 
 # --- 3. the sync script the timer runs ---
-#     A folder whose last record lists no files gets --resync, because bisync
-#     refuses to run from an empty record. --resync only copies, never deletes.
+#     bisync stops if either side of a folder is completely empty, so each
+#     folder keeps a hidden .donotdelete file on both sides; the script puts it
+#     back before every run. A folder with no sync record yet gets --resync,
+#     which only copies, never deletes.
 
 mkdir -p "$(dirname "$SYNC_SCRIPT")"
 {
@@ -209,13 +210,17 @@ mkdir -p "$(dirname "$SYNC_SCRIPT")"
 	printf 'FOLDERS=(%s)\n' "$(printf '%q ' "${SYNC_FOLDERS[@]}")"
 	printf 'FLAGS=(%s)\n' "$(printf '%q ' "${BISYNC_FLAGS[@]}")"
 	cat <<'EOF'
+KEEP=".donotdelete"
 status=0
 for folder in "${FOLDERS[@]}"; do
-	resync=()
-	record=("$STATE_DIR/$folder"/*.path1.lst)
-	if [ ! -f "${record[0]}" ] || ! grep -qv '^#' "${record[0]}"; then
-		resync=(--resync)
+	[ -e "$HOME/$folder/$KEEP" ] || : > "$HOME/$folder/$KEEP"
+	if ! rclone lsjson --stat "$REMOTE:$folder/$KEEP" >/dev/null 2>&1; then
+		rclone copyto "$HOME/$folder/$KEEP" "$REMOTE:$folder/$KEEP"
 	fi
+
+	resync=()
+	compgen -G "$STATE_DIR/$folder/*.path1.lst" >/dev/null || resync=(--resync)
+
 	if ! rclone bisync "$HOME/$folder" "$REMOTE:$folder" "${resync[@]}" \
 		--workdir "$STATE_DIR/$folder" "${FLAGS[@]}"; then
 		echo "cloud: $folder did not sync"
